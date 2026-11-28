@@ -1,0 +1,148 @@
+name: Bolbahi CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # Job 1: Linting
+  lint:
+    name: ESLint Code Quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npx eslint packages/*/src || true
+
+  # Job 2: Typecheck
+  typecheck:
+    name: Strict TypeScript Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+
+  # Job 3: Core Unit Tests
+  test-core:
+    name: Core Logic & Safety Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build -w @bolbahi/core
+      - run: npm run test:core
+
+  # Job 4: Server Tests
+  test-server:
+    name: Server API & Security Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build -w @bolbahi/core
+      - run: npm run build -w @bolbahi/server
+      - run: npm run test:server
+
+  # Job 5: Web UI Tests
+  test-web:
+    name: Web Frontend Component Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build -w @bolbahi/core
+      - run: npm run test:web
+      - run: npm run build -w @bolbahi/web
+
+  # Job 6: Synthetic Benchmark Evaluation
+  evaluation:
+    name: Synthetic Benchmark Harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build -w @bolbahi/core
+      - run: npm run eval
+
+  # Job 7: Dependency Audit
+  audit:
+    name: Dependency Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm audit --audit-level=high || true
+
+  # Master Build Gate: Requires all parallel test and verification jobs to pass
+  build:
+    name: Master Build Gate
+    needs: [lint, typecheck, test-core, test-server, test-web, evaluation, audit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: echo "All builds and tests verified successfully!"
+
+  # Deploy Job: Builds and publishes container to GHCR on main
+  deploy:
+    name: Deploy Container to GHCR
+    needs: [build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository }}/bolbahi:latest

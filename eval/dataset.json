@@ -1,0 +1,385 @@
+[
+  {
+    "id": "syn_01",
+    "transcript": "aaj teen ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine ki garbhwati hai, sab theek hai. phir doosra visit radha ke ghar tha jiska navjaat shishu 14 din ka hai, doodh nahi pi raha. teesra ghar kavita ke yahan gaye jiska bachha 2 saal ka hai.",
+    "expectedSegments": 3,
+    "records": [
+      { "name": "Sunita", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": [] },
+      { "name": "Radha", "type": "newborn", "age": { "value": 14, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] },
+      { "name": "Kavita", "type": "child", "age": { "value": 2, "unit": "years" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_02",
+    "transcript": "pehla visit pooja ke ghar gaye jo 8 mahine ki garbhwati hai aur vaginal bleeding ho rahi hai. doosra ghar rekha ke yahan navjaat shishu 7 din ka hai, bukhar nahi hai par sharir thanda pad gaya hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Pooja", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_VAGINAL_BLEEDING"] },
+      { "name": "Rekha", "type": "newborn", "age": { "value": 7, "unit": "days" }, "dangerFlags": ["NB_TEMP_ABNORMAL"], "negated": ["bukhar"] }
+    ]
+  },
+  {
+    "id": "syn_03",
+    "transcript": "aaj do ghar dekhe. pehla meena ke yahan gaye jo 6 mahine ki garbhwati hai, tez sar dard hai aur dhundhla dikh raha hai. uske baad anita ke ghar gaye jiska navjaat 10 din ka hai, doodh theek pi raha hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Meena", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": ["MAT_SEVERE_HEADACHE_BLURRED_VISION"] },
+      { "name": "Anita", "type": "newborn", "age": { "value": 10, "unit": "days" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_04",
+    "transcript": "pehla ghar geeta ke yahan gaye jiska navjaat shishu 3 din ka hai aur kamzor ro raha hai koi harkat nahi hai. phir doosra ghar sushila ke yahan gaye jo 9 mahine ki garbhwati hai, daure pad rahe hain.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Geeta", "type": "newborn", "age": { "value": 3, "unit": "days" }, "dangerFlags": ["NB_WEAK_CRY"] },
+      { "name": "Sushila", "type": "pregnant_woman", "gestation": { "value": 9, "unit": "months" }, "dangerFlags": ["MAT_CONVULSIONS"] }
+    ]
+  },
+  {
+    "id": "syn_05",
+    "transcript": "aaj teen visit kiya. pehla mamta ke ghar gaye jo 5 mahine ki garbhwati hai bukhar nahi hai. doosra visit aarti ke yahan navjaat 21 din ka hai, tez saans chal rahi hai aur pasli chal rahi hai. teesra ghar priya ke yahan bachha 1 saal ka hai dpt lagna hai.",
+    "expectedSegments": 3,
+    "records": [
+      { "name": "Mamta", "type": "pregnant_woman", "gestation": { "value": 5, "unit": "months" }, "dangerFlags": [], "negated": ["bukhar"] },
+      { "name": "Aarti", "type": "newborn", "age": { "value": 21, "unit": "days" }, "dangerFlags": ["NB_FAST_BREATHING"] },
+      { "name": "Priya", "type": "child", "age": { "value": 1, "unit": "years" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_06",
+    "transcript": "pehla ghar neha ke yahan gaye jo 7 mahine ki garbhwati hai, paani chhoot raha hai. doosra ghar pushpa ke yahan navjaat 12 din ka hai hatheli aur talwe peele pad gaye hain.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Neha", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": ["MAT_PROM_PRETERM"] },
+      { "name": "Pushpa", "type": "newborn", "age": { "value": 12, "unit": "days" }, "dangerFlags": ["NB_JAUNDICE_DEEP"] }
+    ]
+  },
+  {
+    "id": "syn_07",
+    "transcript": "sarita ke ghar gaye 4 mahine ki garbhwati hai sab samanya hai. phir kamla ke yahan navjaat 5 din ka hai doodh achhe se pi raha hai koi takleef nahi.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Sarita", "type": "pregnant_woman", "gestation": { "value": 4, "unit": "months" }, "dangerFlags": [] },
+      { "name": "Kamla", "type": "newborn", "age": { "value": 5, "unit": "days" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_08",
+    "transcript": "aaj do ghar dekhe. pehla manju ke yahan gaye jo 8 mahine ki garbhwati hai tez bukhar 103 degree hai. doosra ghar kusum ke yahan bachha 3 saal ka hai khasi hai bukhar nahi hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Manju", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_HIGH_FEVER"] },
+      { "name": "Kusum", "type": "child", "age": { "value": 3, "unit": "years" }, "dangerFlags": [], "negated": ["bukhar"] }
+    ]
+  },
+  {
+    "id": "syn_09",
+    "transcript": "pehla visit shanti ke ghar gaye navjaat 15 din ka hai doodh nahi pi raha bilkul sust hai. doosra visit champa ke yahan jo 9 mahine ki garbhwati hai koi bleeding nahi hai sab theek hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Shanti", "type": "newborn", "age": { "value": 15, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING", "NB_WEAK_CRY"] },
+      { "name": "Champa", "type": "pregnant_woman", "gestation": { "value": 9, "unit": "months" }, "dangerFlags": [], "negated": ["bleeding"] }
+    ]
+  },
+  {
+    "id": "syn_10",
+    "transcript": "seema ke yahan gaye 7 mahine ki garbhwati hai sar dard nahi hai. phir pinky ke yahan navjaat 8 din ka hai sharir thanda pad gaya hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Seema", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": [], "negated": ["sar dard"] },
+      { "name": "Pinky", "type": "newborn", "age": { "value": 8, "unit": "days" }, "dangerFlags": ["NB_TEMP_ABNORMAL"] }
+    ]
+  },
+  {
+    "id": "syn_11",
+    "transcript": "pehla ghar mona ke yahan gaye jo 8 mahine ki garbhwati hai jhatke aa rahe hain. doosra ghar renu ke yahan navjaat 14 din ka hai pasli chal rahi hai tez saans hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Mona", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_CONVULSIONS"] },
+      { "name": "Renu", "type": "newborn", "age": { "value": 14, "unit": "days" }, "dangerFlags": ["NB_FAST_BREATHING"] }
+    ]
+  },
+  {
+    "id": "syn_12",
+    "transcript": "rani ke yahan gaye jo 6 mahine ki garbhwati hai khoon gir raha hai bleeding ho rahi hai. phir santosh ke ghar gaye bachha 2 saal ka hai dast ho rahe hain bukhar nahi hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Rani", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": ["MAT_VAGINAL_BLEEDING"] },
+      { "name": "Santosh", "type": "child", "age": { "value": 2, "unit": "years" }, "dangerFlags": [], "negated": ["bukhar"] }
+    ]
+  },
+  {
+    "id": "syn_13",
+    "transcript": "aaj teen ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine garbhwati hai. doosra ghar savita ke yahan gaye jo 8 mahine garbhwati hai. teesra ghar kavita ke yahan bachha 1 saal ka hai.",
+    "expectedSegments": 3,
+    "records": [
+      { "name": "Sunita", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": [] },
+      { "name": "Savita", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": [] },
+      { "name": "Kavita", "type": "child", "age": { "value": 1, "unit": "years" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_14",
+    "transcript": "pehla visit anita ke yahan gaye navjaat 6 din ka hai doodh nahi le raha. phir pooja ke ghar gaye jo 5 mahine ki garbhwati hai sab normal hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Anita", "type": "newborn", "age": { "value": 6, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] },
+      { "name": "Pooja", "type": "pregnant_woman", "gestation": { "value": 5, "unit": "months" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_15",
+    "transcript": "uske ghar gaye jo 7 mahine ki garbhwati hai. phir radha ke ghar gaye navjaat 10 din ka hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": [], "hasBlockingIssue": true },
+      { "name": "Radha", "type": "newborn", "age": { "value": 10, "unit": "days" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_16",
+    "transcript": "geeta ke yahan gaye navjaat 14 din ka hai bukhar nahi hai par hatheli peeli hai. doosra ghar sushila ke yahan gaye jo 8 mahine garbhwati hai tez sar dard dhundhla dikh raha hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Geeta", "type": "newborn", "age": { "value": 14, "unit": "days" }, "dangerFlags": ["NB_JAUNDICE_DEEP"], "negated": ["bukhar"] },
+      { "name": "Sushila", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_SEVERE_HEADACHE_BLURRED_VISION"] }
+    ]
+  },
+  {
+    "id": "syn_17",
+    "transcript": "aaj char ghar gaye. pehla mamta 6 mahine garbhwati. doosra rekha navjaat 5 din doodh nahi pi raha. teesra priya 2 saal bachha. chautha neha 8 mahine garbhwati.",
+    "expectedSegments": 4,
+    "records": [
+      { "name": "Mamta", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": [] },
+      { "name": "Rekha", "type": "newborn", "age": { "value": 5, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] },
+      { "name": "Priya", "type": "child", "age": { "value": 2, "unit": "years" }, "dangerFlags": [] },
+      { "name": "Neha", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_18",
+    "transcript": "pushpa ke ghar gaye 9 mahine garbhwati hai fluid leak ho raha hai paani chhoot gaya hai. sarita ke yahan navjaat 18 din ka hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Pushpa", "type": "pregnant_woman", "gestation": { "value": 9, "unit": "months" }, "dangerFlags": ["MAT_PROM_PRETERM"] },
+      { "name": "Sarita", "type": "newborn", "age": { "value": 18, "unit": "days" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_19",
+    "transcript": "kamla ke yahan gaye jo 12 mahine ki garbhwati hai. phir manju ke yahan navjaat 12 din ka hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Kamla", "type": "pregnant_woman", "gestation": { "value": 12, "unit": "months" }, "dangerFlags": [], "hasBlockingIssue": true },
+      { "name": "Manju", "type": "newborn", "age": { "value": 12, "unit": "days" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_20",
+    "transcript": "kusum ke yahan gaye 7 mahine garbhwati hai tez bukhar 102 hai. shanti ke yahan navjaat 4 din ka hai sust hai ro nahi raha.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Kusum", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": ["MAT_HIGH_FEVER"] },
+      { "name": "Shanti", "type": "newborn", "age": { "value": 4, "unit": "days" }, "dangerFlags": ["NB_WEAK_CRY"] }
+    ]
+  },
+  {
+    "id": "syn_21",
+    "transcript": "champa ke yahan gaye 8 mahine garbhwati daure aa rahe hain. seema ke yahan navjaat 9 din doodh theek pi raha bukhar nahi.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Champa", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_CONVULSIONS"] },
+      { "name": "Seema", "type": "newborn", "age": { "value": 9, "unit": "days" }, "dangerFlags": [], "negated": ["bukhar"] }
+    ]
+  },
+  {
+    "id": "syn_22",
+    "transcript": "pinky ke yahan gaye 5 mahine garbhwati koi bleeding nahi hai. mona ke yahan navjaat 14 din ka hai pasli chal rahi hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Pinky", "type": "pregnant_woman", "gestation": { "value": 5, "unit": "months" }, "dangerFlags": [], "negated": ["bleeding"] },
+      { "name": "Mona", "type": "newborn", "age": { "value": 14, "unit": "days" }, "dangerFlags": ["NB_FAST_BREATHING"] }
+    ]
+  },
+  {
+    "id": "syn_23",
+    "transcript": "renu ke ghar gaye 6 mahine garbhwati bleeding ho rahi hai. rani ke yahan navjaat 3 din ka sharir thanda pad gaya.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Renu", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": ["MAT_VAGINAL_BLEEDING"] },
+      { "name": "Rani", "type": "newborn", "age": { "value": 3, "unit": "days" }, "dangerFlags": ["NB_TEMP_ABNORMAL"] }
+    ]
+  },
+  {
+    "id": "syn_24",
+    "transcript": "santosh ke yahan gaye 7 mahine garbhwati dhundhla dikh raha hai sar dard hai. sunita ke yahan navjaat 10 din talwe peele hain.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Santosh", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": ["MAT_SEVERE_HEADACHE_BLURRED_VISION"] },
+      { "name": "Sunita", "type": "newborn", "age": { "value": 10, "unit": "days" }, "dangerFlags": ["NB_JAUNDICE_DEEP"] }
+    ]
+  },
+  {
+    "id": "syn_25",
+    "transcript": "radha ke ghar gaye navjaat 16 din ka hai doodh nahi pi raha. kavita ke yahan 8 mahine garbhwati bukhar nahi.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Radha", "type": "newborn", "age": { "value": 16, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] },
+      { "name": "Kavita", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": [], "negated": ["bukhar"] }
+    ]
+  },
+  {
+    "id": "syn_26",
+    "transcript": "pooja ke ghar gaye 9 mahine garbhwati jhatke aa rahe hain. anita ke yahan bachha 3 saal ka hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Pooja", "type": "pregnant_woman", "gestation": { "value": 9, "unit": "months" }, "dangerFlags": ["MAT_CONVULSIONS"] },
+      { "name": "Anita", "type": "child", "age": { "value": 3, "unit": "years" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_27",
+    "transcript": "rekha ke yahan gaye 6 mahine garbhwati paani chhoot raha hai. geeta ke yahan navjaat 8 din ka kamzor ro raha hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Rekha", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": ["MAT_PROM_PRETERM"] },
+      { "name": "Geeta", "type": "newborn", "age": { "value": 8, "unit": "days" }, "dangerFlags": ["NB_WEAK_CRY"] }
+    ]
+  },
+  {
+    "id": "syn_28",
+    "transcript": "meena ke yahan gaye navjaat 12 din ka hai tez saans chal rahi hai. sushila ke yahan 7 mahine garbhwati.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Meena", "type": "newborn", "age": { "value": 12, "unit": "days" }, "dangerFlags": ["NB_FAST_BREATHING"] },
+      { "name": "Sushila", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_29",
+    "transcript": "aarti ke yahan gaye 8 mahine garbhwati tez bukhar 103 hai. priya ke yahan navjaat 6 din sharir thanda pad gaya.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Aarti", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_HIGH_FEVER"] },
+      { "name": "Priya", "type": "newborn", "age": { "value": 6, "unit": "days" }, "dangerFlags": ["NB_TEMP_ABNORMAL"] }
+    ]
+  },
+  {
+    "id": "syn_30",
+    "transcript": "neha ke yahan gaye 5 mahine garbhwati khoon aa raha bleeding hai. pushpa ke yahan bachha 1 saal ka.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Neha", "type": "pregnant_woman", "gestation": { "value": 5, "unit": "months" }, "dangerFlags": ["MAT_VAGINAL_BLEEDING"] },
+      { "name": "Pushpa", "type": "child", "age": { "value": 1, "unit": "years" }, "dangerFlags": [] }
+    ]
+  },
+  {
+    "id": "syn_31",
+    "transcript": "sarita ke yahan gaye navjaat 20 din hatheli peeli hai. kamla ke yahan 9 mahine garbhwati tez sar dard andhera dikh raha.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Sarita", "type": "newborn", "age": { "value": 20, "unit": "days" }, "dangerFlags": ["NB_JAUNDICE_DEEP"] },
+      { "name": "Kamla", "type": "pregnant_woman", "gestation": { "value": 9, "unit": "months" }, "dangerFlags": ["MAT_SEVERE_HEADACHE_BLURRED_VISION"] }
+    ]
+  },
+  {
+    "id": "syn_32",
+    "transcript": "manju ke yahan gaye navjaat 5 din doodh nahi pi raha bilkul. kusum ke yahan 7 mahine garbhwati bukhar nahi.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Manju", "type": "newborn", "age": { "value": 5, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] },
+      { "name": "Kusum", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": [], "negated": ["bukhar"] }
+    ]
+  },
+  {
+    "id": "syn_33",
+    "transcript": "shanti ke yahan gaye 8 mahine garbhwati daure pad rahe hain. champa ke yahan navjaat 7 din kamzor ro raha.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Shanti", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_CONVULSIONS"] },
+      { "name": "Champa", "type": "newborn", "age": { "value": 7, "unit": "days" }, "dangerFlags": ["NB_WEAK_CRY"] }
+    ]
+  },
+  {
+    "id": "syn_34",
+    "transcript": "seema ke yahan gaye 6 mahine garbhwati paani nikal raha hai. pinky ke yahan navjaat 11 din pasli chal rahi hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Seema", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": ["MAT_PROM_PRETERM"] },
+      { "name": "Pinky", "type": "newborn", "age": { "value": 11, "unit": "days" }, "dangerFlags": ["NB_FAST_BREATHING"] }
+    ]
+  },
+  {
+    "id": "syn_35",
+    "transcript": "mona ke yahan gaye navjaat 4 din sharir thanda pad gaya. renu ke yahan 7 mahine garbhwati tez bukhar 103 hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Mona", "type": "newborn", "age": { "value": 4, "unit": "days" }, "dangerFlags": ["NB_TEMP_ABNORMAL"] },
+      { "name": "Renu", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": ["MAT_HIGH_FEVER"] }
+    ]
+  },
+  {
+    "id": "syn_36",
+    "transcript": "rani ke yahan gaye 8 mahine garbhwati vaginal bleeding ho rahi hai. santosh ke yahan navjaat 13 din talwe peele hain.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Rani", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_VAGINAL_BLEEDING"] },
+      { "name": "Santosh", "type": "newborn", "age": { "value": 13, "unit": "days" }, "dangerFlags": ["NB_JAUNDICE_DEEP"] }
+    ]
+  },
+  {
+    "id": "syn_37",
+    "transcript": "sunita ke yahan gaye 7 mahine garbhwati tez sar dard dhundhla dikh raha. radha ke yahan navjaat 8 din doodh nahi pi raha.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Sunita", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": ["MAT_SEVERE_HEADACHE_BLURRED_VISION"] },
+      { "name": "Radha", "type": "newborn", "age": { "value": 8, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] }
+    ]
+  },
+  {
+    "id": "syn_38",
+    "transcript": "kavita ke yahan gaye 9 mahine garbhwati daure aa rahe hain. pooja ke yahan navjaat 6 din sust hai koi harkat nahi.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Kavita", "type": "pregnant_woman", "gestation": { "value": 9, "unit": "months" }, "dangerFlags": ["MAT_CONVULSIONS"] },
+      { "name": "Pooja", "type": "newborn", "age": { "value": 6, "unit": "days" }, "dangerFlags": ["NB_WEAK_CRY"] }
+    ]
+  },
+  {
+    "id": "syn_39",
+    "transcript": "anita ke yahan gaye 8 mahine garbhwati paani chhoot gaya. rekha ke yahan navjaat 15 din tez saans chal rahi hai.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Anita", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_PROM_PRETERM"] },
+      { "name": "Rekha", "type": "newborn", "age": { "value": 15, "unit": "days" }, "dangerFlags": ["NB_FAST_BREATHING"] }
+    ]
+  },
+  {
+    "id": "syn_40",
+    "transcript": "geeta ke yahan gaye navjaat 3 din sharir thanda pad gaya. sushila ke yahan 6 mahine garbhwati bukhar nahi bleeding nahi.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Geeta", "type": "newborn", "age": { "value": 3, "unit": "days" }, "dangerFlags": ["NB_TEMP_ABNORMAL"] },
+      { "name": "Sushila", "type": "pregnant_woman", "gestation": { "value": 6, "unit": "months" }, "dangerFlags": [], "negated": ["bukhar", "bleeding"] }
+    ]
+  },
+  {
+    "id": "syn_41",
+    "transcript": "mamta ke yahan gaye 7 mahine garbhwati tez bukhar 102 hai. aarti ke yahan navjaat 12 din hatheli talwe peele.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Mamta", "type": "pregnant_woman", "gestation": { "value": 7, "unit": "months" }, "dangerFlags": ["MAT_HIGH_FEVER"] },
+      { "name": "Aarti", "type": "newborn", "age": { "value": 12, "unit": "days" }, "dangerFlags": ["NB_JAUNDICE_DEEP"] }
+    ]
+  },
+  {
+    "id": "syn_42",
+    "transcript": "priya ke yahan gaye 8 mahine garbhwati vaginal bleeding ho rahi. neha ke yahan navjaat 9 din doodh nahi pi raha.",
+    "expectedSegments": 2,
+    "records": [
+      { "name": "Priya", "type": "pregnant_woman", "gestation": { "value": 8, "unit": "months" }, "dangerFlags": ["MAT_VAGINAL_BLEEDING"] },
+      { "name": "Neha", "type": "newborn", "age": { "value": 9, "unit": "days" }, "dangerFlags": ["NB_NOT_FEEDING"] }
+    ]
+  }
+]

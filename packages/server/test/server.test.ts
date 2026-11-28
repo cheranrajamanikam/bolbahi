@@ -1,0 +1,226 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import request from 'supertest';
+import fs from 'fs';
+import path from 'path';
+import { createApp } from '../src/app.js';
+import { JsonFileDataStore } from '../src/storage.js';
+import { MockSTTProvider } from '../src/stt-service.js';
+
+describe('Bolbahi Server API Suite', () => {
+  const testDataDir = path.resolve('./data-test');
+  let app: any;
+  let store: JsonFileDataStore;
+  const accessCode = 'test-access-code';
+
+  beforeEach(async () => {
+    process.env.BOLBAHI_ACCESS_CODE = accessCode;
+    if (fs.existsSync(testDataDir)) {
+      fs.rmSync(testDataDir, { recursive: true, force: true });
+    }
+    store = new JsonFileDataStore(testDataDir);
+    const mockSTT = new MockSTTProvider();
+    app = createApp(store, mockSTT);
+  });
+
+  it('1. GET /api/health responds with status ok without auth', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ok');
+    expect(res.body.service).toBe('bolbahi-server');
+  });
+
+  it('2. Enforces access code on API routes', async () => {
+    // Missing access code
+    const resNoAuth = await request(app).get('/api/sessions');
+    expect(resNoAuth.status).toBe(401);
+    expect(resNoAuth.body.error.code).toBe('UNAUTHORIZED');
+
+    // Valid access code header
+    const resAuth = await request(app)
+      .get('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(resAuth.status).toBe(200);
+  });
+
+  it('3. POST /api/sessions creates session, runs segmentation & rules extraction', async () => {
+    const transcript = 'aaj teen ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine ki garbhwati hai, sab theek hai. phir doosra visit radha ke ghar tha jiska navjaat shishu 14 din ka hai, doodh nahi pi raha. teesra ghar kavita ke yahan gaye jiska bachha 2 saal ka hai.';
+
+    const res = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        language: 'hinglish',
+        transcript
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.session).toBeDefined();
+    expect(res.body.records.length).toBe(3);
+
+    // Check reconciliation
+    expect(res.body.reconciliation.visitsMentioned).toBe(3);
+    expect(res.body.reconciliation.recordsFound).toBe(3);
+    expect(res.body.reconciliation.matches).toBe(true);
+
+    // Check danger sign in second record
+    const radhaRec = res.body.records.find((r: any) => r.fields.name?.value === 'Radha');
+    expect(radhaRec).toBeDefined();
+    expect(radhaRec.dangerFlags.some((f: any) => f.ruleId === 'NB_NOT_FEEDING')).toBe(true);
+  });
+
+  it('4. Confirmation gating: POST /api/records/:id/confirm returns 409 when blocked', async () => {
+    // Create record with missing name
+    const res = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        transcript: 'uske ghar gaye jo 8 mahine ki garbhwati hai.'
+      });
+
+    const record = res.body.records[0];
+    expect(record.issues.some((i: any) => i.severity === 'blocking')).toBe(true);
+
+    // Attempt to confirm -> MUST return 409 Conflict
+    const confirmRes = await request(app)
+      .post(`/api/records/${record.id}/confirm`)
+      .set('x-bolbahi-access-code', accessCode);
+
+    expect(confirmRes.status).toBe(409);
+    expect(confirmRes.body.error.code).toBe('RECORD_CONFIRMATION_BLOCKED');
+    expect(confirmRes.body.error.blockingReasons.length).toBeGreaterThan(0);
+
+    // Now answer the missing name
+    const answerRes = await request(app)
+      .post(`/api/records/${record.id}/answer`)
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ field: 'name', value: 'Geeta' });
+
+    expect(answerRes.status).toBe(200);
+    expect(answerRes.body.record.fields.name.value).toBe('Geeta');
+
+    // Confirm again -> should succeed
+    const confirmRes2 = await request(app)
+      .post(`/api/records/${record.id}/confirm`)
+      .set('x-bolbahi-access-code', accessCode);
+
+    expect(confirmRes2.status).toBe(200);
+    expect(confirmRes2.body.record.status).toBe('confirmed');
+  });
+
+  it('5. Corrections and undo via API', async () => {
+    const res = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        transcript: 'Sunita ke ghar gaye 7 mahine ki garbhwati.'
+      });
+
+    const record = res.body.records[0];
+
+    // Correct name: "nahi, Savita, Sunita nahi"
+    const corrRes = await request(app)
+      .post(`/api/records/${record.id}/correct`)
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ text: 'nahi, Savita, Sunita nahi', method: 'voice' });
+
+    expect(corrRes.status).toBe(200);
+    expect(corrRes.body.record.fields.name.value).toBe('Savita');
+
+    // Undo correction
+    const undoRes = await request(app)
+      .post(`/api/records/${record.id}/undo`)
+      .set('x-bolbahi-access-code', accessCode);
+
+    expect(undoRes.status).toBe(200);
+    expect(undoRes.body.record.fields.name.value).toBe('Sunita');
+  });
+
+  it('6. Danger sign acknowledgment ("ANM informed")', async () => {
+    const res = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        transcript: 'Radha ka newborn doodh nahi pi raha.'
+      });
+
+    const record = res.body.records[0];
+    const flag = record.dangerFlags[0];
+    expect(flag.acknowledged).toBe(false);
+
+    // Acknowledge flag
+    const ackRes = await request(app)
+      .post(`/api/flags/${flag.id}/acknowledge`)
+      .set('x-bolbahi-access-code', accessCode);
+
+    expect(ackRes.status).toBe(200);
+    const updatedFlag = ackRes.body.record.dangerFlags.find((f: any) => f.id === flag.id);
+    expect(updatedFlag.acknowledged).toBe(true);
+    expect(updatedFlag.acknowledgedAt).toBeDefined();
+  });
+
+  it('7. GET /api/export.csv includes ONLY confirmed records with evidence quotes', async () => {
+    const res = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        transcript: 'Sunita ke ghar gaye 7 mahine ki garbhwati hai, sab theek.'
+      });
+
+    const record = res.body.records[0];
+
+    // Export before confirmation -> MUST be empty (headers only)
+    const exportRes1 = await request(app)
+      .get('/api/export.csv')
+      .set('x-bolbahi-access-code', accessCode);
+
+    expect(exportRes1.status).toBe(200);
+    const lines1 = exportRes1.text.trim().split('\n');
+    expect(lines1.length).toBe(1); // Only header line!
+
+    // Confirm record
+    await request(app)
+      .post(`/api/records/${record.id}/confirm`)
+      .set('x-bolbahi-access-code', accessCode);
+
+    // Export after confirmation -> MUST contain the record with Evidence Quotes column
+    const exportRes2 = await request(app)
+      .get('/api/export.csv')
+      .set('x-bolbahi-access-code', accessCode);
+
+    const lines2 = exportRes2.text.trim().split('\n');
+    expect(lines2.length).toBe(2);
+    expect(lines2[0]).toContain('Evidence Quotes');
+    expect(lines2[1]).toContain('Sunita');
+    expect(lines2[1]).toContain('7 mahine');
+  });
+
+  it('8. Memory endpoints and suggestions', async () => {
+    // List memory items
+    const res = await request(app)
+      .get('/api/memory')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body)).toBe(true);
+
+    // Add memory item
+    const addRes = await request(app)
+      .post('/api/memory')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ kind: 'place', text: 'Rampur Sub-centre' });
+    expect(addRes.status).toBe(201);
+    expect(addRes.body.text).toBe('Rampur Sub-centre');
+
+    // Suggestions
+    const sugRes = await request(app)
+      .get('/api/memory/suggestions')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(sugRes.status).toBe(200);
+    expect(sugRes.body.suggestions.length).toBeGreaterThan(0);
+    expect(sugRes.body.statusMessage).toBeDefined();
+  });
+});

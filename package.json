@@ -1,0 +1,28 @@
+{
+  "name": "bolbahi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bolbahi - Voice-first ledger for India's frontline healthcare workers",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "test:core": "npm run test -w @bolbahi/core",
+    "test:server": "npm run test -w @bolbahi/server",
+    "test:web": "npm run test -w @bolbahi/web",
+    "eval": "npm run eval -w @bolbahi/core",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "eslint packages/*/src",
+    "start": "npm run start -w @bolbahi/server",
+    "dev": "concurrently \"npm run dev -w @bolbahi/server\" \"npm run dev -w @bolbahi/web\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "concurrently": "^9.1.0",
+    "eslint": "^9.15.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.5"
+  }
+}

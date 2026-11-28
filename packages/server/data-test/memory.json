@@ -1,0 +1,34 @@
+[
+  {
+    "id": "mem_1",
+    "kind": "term",
+    "text": "ANM",
+    "source": "worker-approved",
+    "createdAt": "2026-11-28T13:44:27.062Z",
+    "approved": true
+  },
+  {
+    "id": "mem_2",
+    "kind": "term",
+    "text": "Anganwadi",
+    "source": "worker-approved",
+    "createdAt": "2026-11-28T13:44:27.062Z",
+    "approved": true
+  },
+  {
+    "id": "mem_3",
+    "kind": "place",
+    "text": "Kalyanpur",
+    "source": "worker-approved",
+    "createdAt": "2026-11-28T13:44:27.062Z",
+    "approved": true
+  },
+  {
+    "id": "mem_1795873467070",
+    "kind": "place",
+    "text": "Rampur Sub-centre",
+    "source": "worker-approved",
+    "createdAt": "2026-11-28T13:44:27.070Z",
+    "approved": true
+  }
+]

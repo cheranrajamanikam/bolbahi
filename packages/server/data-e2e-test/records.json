@@ -1,0 +1,203 @@
+[
+  {
+    "id": "rec_sess_1795873466829_7hdr8_1",
+    "sessionId": "sess_1795873466829_7hdr8",
+    "segmentOffsets": [
+      0,
+      120
+    ],
+    "segmentTranscript": "aaj teen ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine ki garbhwati hai, bukhar nahi hai par tez sar dard hai.",
+    "status": "confirmed",
+    "fields": {
+      "symptoms": [
+        {
+          "value": "Headache / Sar dard",
+          "offsets": [
+            106,
+            114
+          ],
+          "quote": "sar dard",
+          "certainty": "explicit"
+        }
+      ],
+      "vaccinationsGiven": [],
+      "vaccinationsPlanned": [],
+      "name": {
+        "value": "Sunita",
+        "offsets": [
+          31,
+          46
+        ],
+        "quote": "nahi, Savita, Sunita nahi",
+        "certainty": "explicit"
+      },
+      "beneficiaryType": {
+        "value": "pregnant_woman",
+        "offsets": [
+          67,
+          76
+        ],
+        "quote": "garbhwati",
+        "certainty": "explicit"
+      },
+      "gestation": {
+        "value": {
+          "value": 7,
+          "unit": "months",
+          "raw": "7 mahine"
+        },
+        "offsets": [
+          55,
+          63
+        ],
+        "quote": "7 mahine",
+        "certainty": "explicit"
+      }
+    },
+    "dangerFlags": [
+      {
+        "id": "flag_MAT_SEVERE_HEADACHE_BLURRED_VISION_1",
+        "ruleId": "MAT_SEVERE_HEADACHE_BLURRED_VISION",
+        "category": "maternal",
+        "title": "Severe headache or blurred vision / Tez sar dard, dhundhla dikhna",
+        "quote": "tez sar dard",
+        "offsets": [
+          102,
+          114
+        ],
+        "sourceUrl": "https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf",
+        "guidance": "Mentioned: \"tez sar dard\". Per MoHFW guidance, inform the ANM or refer for suspected severe pre-eclampsia.",
+        "acknowledged": false
+      }
+    ],
+    "issues": [],
+    "corrections": [],
+    "confirmedAt": "2026-11-28T13:44:26.920Z"
+  },
+  {
+    "id": "rec_sess_1795873466829_7hdr8_2",
+    "sessionId": "sess_1795873466829_7hdr8",
+    "segmentOffsets": [
+      120,
+      212
+    ],
+    "segmentTranscript": "phir doosra visit radha ke ghar tha jiska navjaat shishu 14 din ka hai, doodh nahi pi raha.",
+    "status": "confirmed",
+    "fields": {
+      "symptoms": [
+        {
+          "value": "Not able to feed",
+          "offsets": [
+            192,
+            210
+          ],
+          "quote": "doodh nahi pi raha",
+          "certainty": "explicit"
+        }
+      ],
+      "vaccinationsGiven": [],
+      "vaccinationsPlanned": [],
+      "name": {
+        "value": "Radha",
+        "offsets": [
+          138,
+          151
+        ],
+        "quote": "radha ke ghar",
+        "certainty": "explicit"
+      },
+      "beneficiaryType": {
+        "value": "newborn",
+        "offsets": [
+          162,
+          169
+        ],
+        "quote": "navjaat",
+        "certainty": "explicit"
+      },
+      "age": {
+        "value": {
+          "value": 14,
+          "unit": "days",
+          "raw": "14 din"
+        },
+        "offsets": [
+          177,
+          183
+        ],
+        "quote": "14 din",
+        "certainty": "explicit"
+      }
+    },
+    "dangerFlags": [
+      {
+        "id": "flag_NB_NOT_FEEDING_1",
+        "ruleId": "NB_NOT_FEEDING",
+        "category": "newborn",
+        "title": "Not able to feed / Doodh nahi pee raha",
+        "quote": "doodh nahi pi",
+        "offsets": [
+          192,
+          205
+        ],
+        "sourceUrl": "https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf",
+        "guidance": "Mentioned: \"doodh nahi pi\". Per MoHFW guidance, inform the ANM or refer immediately for inability to feed in newborn.",
+        "acknowledged": true,
+        "acknowledgedAt": "2026-11-28T13:44:26.901Z"
+      }
+    ],
+    "issues": [],
+    "corrections": [],
+    "confirmedAt": "2026-11-28T13:44:26.929Z"
+  },
+  {
+    "id": "rec_sess_1795873466829_7hdr8_3",
+    "sessionId": "sess_1795873466829_7hdr8",
+    "segmentOffsets": [
+      212,
+      272
+    ],
+    "segmentTranscript": "teesra ghar kavita ke yahan gaye jiska bachha 2 saal ka hai.",
+    "status": "confirmed",
+    "fields": {
+      "symptoms": [],
+      "vaccinationsGiven": [],
+      "vaccinationsPlanned": [],
+      "name": {
+        "value": "Kavita",
+        "offsets": [
+          224,
+          239
+        ],
+        "quote": "kavita ke yahan",
+        "certainty": "explicit"
+      },
+      "beneficiaryType": {
+        "value": "child",
+        "offsets": [
+          251,
+          257
+        ],
+        "quote": "bachha",
+        "certainty": "explicit"
+      },
+      "age": {
+        "value": {
+          "value": 2,
+          "unit": "years",
+          "raw": "2 saal"
+        },
+        "offsets": [
+          258,
+          264
+        ],
+        "quote": "2 saal",
+        "certainty": "explicit"
+      }
+    },
+    "dangerFlags": [],
+    "issues": [],
+    "corrections": [],
+    "confirmedAt": "2026-11-28T13:44:26.941Z"
+  }
+]
