@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "buildCommand": "npm install && npm run build -w @bolbahi/core && npm run build -w @bolbahi/server && npm run build -w @bolbahi/web",
+  "buildCommand": "npm install --include=dev && npm run build -w @bolbahi/core && npm run build -w @bolbahi/server && npm run build -w @bolbahi/web",
   "outputDirectory": "packages/web/dist",
   "functions": {
     "api/index.ts": {
