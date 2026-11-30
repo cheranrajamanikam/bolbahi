@@ -1,32 +1,65 @@
 import fs from 'fs';
 import path from 'path';
-import { BeneficiaryRecord, DayCloseSummary, MemoryItem, Session } from '@bolbahi/core';
+import { BeneficiaryRecord, FollowUpItem, MemoryItem, Session } from '@bolbahi/core';
+import { StoredWorker } from './auth-service.js';
+
+export type MemoryItemWithVector = MemoryItem & { embedding?: number[] };
+
+export interface AuditLogInput {
+  workerId: string;
+  action: string;
+  targetId?: string;
+  detail?: string;
+}
 
 export interface IDataStore {
+  isPostgres?: boolean;
+
+  // Sessions
   saveSession(session: Session): Promise<void>;
   getSession(id: string): Promise<Session | null>;
-  listSessions(): Promise<Session[]>;
+  listSessions(workerId?: string): Promise<Session[]>;
   deleteSession(id: string): Promise<boolean>;
 
+  // Records
   saveRecords(records: BeneficiaryRecord[]): Promise<void>;
   saveRecord(record: BeneficiaryRecord): Promise<void>;
   getRecord(id: string): Promise<BeneficiaryRecord | null>;
   getRecordsBySession(sessionId: string): Promise<BeneficiaryRecord[]>;
-  listAllRecords(): Promise<BeneficiaryRecord[]>;
+  listAllRecords(workerId?: string): Promise<BeneficiaryRecord[]>;
   deleteRecordsBySession(sessionId: string): Promise<void>;
 
-  saveMemoryItem(item: MemoryItem): Promise<void>;
-  listMemoryItems(): Promise<MemoryItem[]>;
+  // Memory
+  saveMemoryItem(item: MemoryItemWithVector): Promise<void>;
+  listMemoryItems(workerId?: string): Promise<MemoryItemWithVector[]>;
   deleteMemoryItem(id: string): Promise<boolean>;
+  searchMemoryByVector?(embedding: number[], workerId: string, limit: number): Promise<MemoryItem[]>;
 
-  deleteAllData(): Promise<void>;
+  // Workers
+  createWorker(worker: StoredWorker): Promise<void>;
+  getWorkerByPhone(phone: string): Promise<StoredWorker | null>;
+  getWorkerById(id: string): Promise<StoredWorker | null>;
+
+  // Follow-ups
+  saveFollowUp(item: FollowUpItem): Promise<void>;
+  listFollowUps(workerId?: string): Promise<FollowUpItem[]>;
+  completeFollowUp(id: string): Promise<FollowUpItem | null>;
+
+  // Audit & Maintenance
+  logAudit(entry: AuditLogInput): Promise<void>;
+  deleteAllData(workerId?: string): Promise<void>;
+  checkConnection?(): Promise<{ ok: boolean; pgvector: boolean; error?: string }>;
 }
 
 export class JsonFileDataStore implements IDataStore {
+  public readonly isPostgres = false;
   private dataDir: string;
   private sessionsFile: string;
   private recordsFile: string;
   private memoryFile: string;
+  private workersFile: string;
+  private followupsFile: string;
+  private auditFile: string;
 
   constructor(dataDir: string = './data') {
     this.dataDir = path.resolve(dataDir);
@@ -36,13 +69,19 @@ export class JsonFileDataStore implements IDataStore {
     this.sessionsFile = path.join(this.dataDir, 'sessions.json');
     this.recordsFile = path.join(this.dataDir, 'records.json');
     this.memoryFile = path.join(this.dataDir, 'memory.json');
+    this.workersFile = path.join(this.dataDir, 'workers.json');
+    this.followupsFile = path.join(this.dataDir, 'followups.json');
+    this.auditFile = path.join(this.dataDir, 'audit.json');
 
     this.initFile(this.sessionsFile, []);
     this.initFile(this.recordsFile, []);
+    this.initFile(this.workersFile, []);
+    this.initFile(this.followupsFile, []);
+    this.initFile(this.auditFile, []);
     this.initFile(this.memoryFile, [
-      // Seed default approved medical terms and place references
       {
         id: 'mem_1',
+        workerId: 'default',
         kind: 'term',
         text: 'ANM',
         source: 'worker-approved',
@@ -51,6 +90,7 @@ export class JsonFileDataStore implements IDataStore {
       },
       {
         id: 'mem_2',
+        workerId: 'default',
         kind: 'term',
         text: 'Anganwadi',
         source: 'worker-approved',
@@ -59,6 +99,7 @@ export class JsonFileDataStore implements IDataStore {
       },
       {
         id: 'mem_3',
+        workerId: 'default',
         kind: 'place',
         text: 'Kalyanpur',
         source: 'worker-approved',
@@ -68,7 +109,7 @@ export class JsonFileDataStore implements IDataStore {
     ]);
   }
 
-  private initFile(filePath: string, defaultContent: any) {
+  private initFile(filePath: string, defaultContent: unknown) {
     if (!fs.existsSync(filePath)) {
       fs.writeFileSync(filePath, JSON.stringify(defaultContent, null, 2), 'utf-8');
     }
@@ -84,12 +125,14 @@ export class JsonFileDataStore implements IDataStore {
   }
 
   private writeJson<T>(filePath: string, data: T): void {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, filePath);
   }
 
   public async saveSession(session: Session): Promise<void> {
     const list = this.readJson<Session[]>(this.sessionsFile);
-    const idx = list.findIndex(s => s.id === session.id);
+    const idx = list.findIndex((s) => s.id === session.id);
     if (idx >= 0) {
       list[idx] = session;
     } else {
@@ -100,17 +143,19 @@ export class JsonFileDataStore implements IDataStore {
 
   public async getSession(id: string): Promise<Session | null> {
     const list = this.readJson<Session[]>(this.sessionsFile);
-    return list.find(s => s.id === id) || null;
+    return list.find((s) => s.id === id) || null;
   }
 
-  public async listSessions(): Promise<Session[]> {
-    return this.readJson<Session[]>(this.sessionsFile);
+  public async listSessions(workerId?: string): Promise<Session[]> {
+    const list = this.readJson<Session[]>(this.sessionsFile);
+    if (!workerId) return list;
+    return list.filter((s) => (s.workerId || 'default') === workerId);
   }
 
   public async deleteSession(id: string): Promise<boolean> {
     let list = this.readJson<Session[]>(this.sessionsFile);
     const lenBefore = list.length;
-    list = list.filter(s => s.id !== id);
+    list = list.filter((s) => s.id !== id);
     this.writeJson(this.sessionsFile, list);
     await this.deleteRecordsBySession(id);
     return list.length < lenBefore;
@@ -119,11 +164,17 @@ export class JsonFileDataStore implements IDataStore {
   public async saveRecords(records: BeneficiaryRecord[]): Promise<void> {
     const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
     for (const r of records) {
-      const idx = list.findIndex(item => item.id === r.id);
+      const now = new Date().toISOString();
+      const enriched: BeneficiaryRecord = {
+        ...r,
+        createdAt: r.createdAt || now,
+        updatedAt: now
+      };
+      const idx = list.findIndex((item) => item.id === r.id);
       if (idx >= 0) {
-        list[idx] = r;
+        list[idx] = enriched;
       } else {
-        list.push(r);
+        list.push(enriched);
       }
     }
     this.writeJson(this.recordsFile, list);
@@ -135,27 +186,29 @@ export class JsonFileDataStore implements IDataStore {
 
   public async getRecord(id: string): Promise<BeneficiaryRecord | null> {
     const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
-    return list.find(r => r.id === id) || null;
+    return list.find((r) => r.id === id) || null;
   }
 
   public async getRecordsBySession(sessionId: string): Promise<BeneficiaryRecord[]> {
     const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
-    return list.filter(r => r.sessionId === sessionId);
+    return list.filter((r) => r.sessionId === sessionId);
   }
 
-  public async listAllRecords(): Promise<BeneficiaryRecord[]> {
-    return this.readJson<BeneficiaryRecord[]>(this.recordsFile);
+  public async listAllRecords(workerId?: string): Promise<BeneficiaryRecord[]> {
+    const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
+    if (!workerId) return list;
+    return list.filter((r) => (r.workerId || 'default') === workerId);
   }
 
   public async deleteRecordsBySession(sessionId: string): Promise<void> {
     let list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
-    list = list.filter(r => r.sessionId !== sessionId);
+    list = list.filter((r) => r.sessionId !== sessionId);
     this.writeJson(this.recordsFile, list);
   }
 
-  public async saveMemoryItem(item: MemoryItem): Promise<void> {
-    const list = this.readJson<MemoryItem[]>(this.memoryFile);
-    const idx = list.findIndex(m => m.id === item.id);
+  public async saveMemoryItem(item: MemoryItemWithVector): Promise<void> {
+    const list = this.readJson<MemoryItemWithVector[]>(this.memoryFile);
+    const idx = list.findIndex((m) => m.id === item.id);
     if (idx >= 0) {
       list[idx] = item;
     } else {
@@ -164,21 +217,103 @@ export class JsonFileDataStore implements IDataStore {
     this.writeJson(this.memoryFile, list);
   }
 
-  public async listMemoryItems(): Promise<MemoryItem[]> {
-    return this.readJson<MemoryItem[]>(this.memoryFile);
+  public async listMemoryItems(workerId?: string): Promise<MemoryItemWithVector[]> {
+    const list = this.readJson<MemoryItemWithVector[]>(this.memoryFile);
+    if (!workerId) return list;
+    return list.filter((m) => !m.workerId || m.workerId === workerId || m.workerId === 'default');
   }
 
   public async deleteMemoryItem(id: string): Promise<boolean> {
-    let list = this.readJson<MemoryItem[]>(this.memoryFile);
+    let list = this.readJson<MemoryItemWithVector[]>(this.memoryFile);
     const lenBefore = list.length;
-    list = list.filter(m => m.id !== id);
+    list = list.filter((m) => m.id !== id);
     this.writeJson(this.memoryFile, list);
     return list.length < lenBefore;
   }
 
-  public async deleteAllData(): Promise<void> {
-    this.writeJson(this.sessionsFile, []);
-    this.writeJson(this.recordsFile, []);
-    this.writeJson(this.memoryFile, []);
+  public async createWorker(worker: StoredWorker): Promise<void> {
+    const list = this.readJson<StoredWorker[]>(this.workersFile);
+    const idx = list.findIndex((w) => w.id === worker.id || w.phone === worker.phone);
+    if (idx >= 0) {
+      list[idx] = worker;
+    } else {
+      list.push(worker);
+    }
+    this.writeJson(this.workersFile, list);
+  }
+
+  public async getWorkerByPhone(phone: string): Promise<StoredWorker | null> {
+    const list = this.readJson<StoredWorker[]>(this.workersFile);
+    return list.find((w) => w.phone === phone) || null;
+  }
+
+  public async getWorkerById(id: string): Promise<StoredWorker | null> {
+    const list = this.readJson<StoredWorker[]>(this.workersFile);
+    return list.find((w) => w.id === id) || null;
+  }
+
+  public async saveFollowUp(item: FollowUpItem): Promise<void> {
+    const list = this.readJson<FollowUpItem[]>(this.followupsFile);
+    const id = item.id || `fu_${item.recordId}`;
+    const entry: FollowUpItem = { ...item, id };
+    const idx = list.findIndex((f) => f.id === id || f.recordId === item.recordId);
+    if (idx >= 0) {
+      list[idx] = entry;
+    } else {
+      list.unshift(entry);
+    }
+    this.writeJson(this.followupsFile, list);
+  }
+
+  public async listFollowUps(workerId?: string): Promise<FollowUpItem[]> {
+    const list = this.readJson<FollowUpItem[]>(this.followupsFile);
+    if (!workerId) return list;
+    return list.filter((f) => (f.workerId || 'default') === workerId);
+  }
+
+  public async completeFollowUp(id: string): Promise<FollowUpItem | null> {
+    const list = this.readJson<FollowUpItem[]>(this.followupsFile);
+    const idx = list.findIndex((f) => f.id === id || f.recordId === id);
+    if (idx < 0) return null;
+    list[idx] = {
+      ...list[idx],
+      status: 'completed',
+      completedAt: new Date().toISOString()
+    };
+    this.writeJson(this.followupsFile, list);
+    return list[idx];
+  }
+
+  public async logAudit(entry: AuditLogInput): Promise<void> {
+    const list = this.readJson<Array<AuditLogInput & { createdAt: string }>>(this.auditFile);
+    list.unshift({ ...entry, createdAt: new Date().toISOString() });
+    if (list.length > 500) list.length = 500;
+    this.writeJson(this.auditFile, list);
+  }
+
+  public async deleteAllData(workerId?: string): Promise<void> {
+    if (!workerId) {
+      this.writeJson(this.sessionsFile, []);
+      this.writeJson(this.recordsFile, []);
+      this.writeJson(this.memoryFile, []);
+      this.writeJson(this.followupsFile, []);
+      return;
+    }
+    this.writeJson(
+      this.sessionsFile,
+      this.readJson<Session[]>(this.sessionsFile).filter((s) => (s.workerId || 'default') !== workerId)
+    );
+    this.writeJson(
+      this.recordsFile,
+      this.readJson<BeneficiaryRecord[]>(this.recordsFile).filter((r) => (r.workerId || 'default') !== workerId)
+    );
+    this.writeJson(
+      this.memoryFile,
+      this.readJson<MemoryItemWithVector[]>(this.memoryFile).filter((m) => (m.workerId || 'default') !== workerId)
+    );
+    this.writeJson(
+      this.followupsFile,
+      this.readJson<FollowUpItem[]>(this.followupsFile).filter((f) => (f.workerId || 'default') !== workerId)
+    );
   }
 }

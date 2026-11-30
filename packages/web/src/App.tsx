@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { Language } from './i18n';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Language, translations } from './i18n';
+import { Screen } from './components/Navbar';
 import { Navbar } from './components/Navbar';
 import { SpeakScreen } from './screens/SpeakScreen';
 import { ReviewScreen } from './screens/ReviewScreen';
@@ -7,36 +8,148 @@ import { DashboardScreen } from './screens/DashboardScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { MemoryScreen } from './screens/MemoryScreen';
 import { AccuracyScreen } from './screens/AccuracyScreen';
-import { BeneficiaryRecord, DayCloseSummary, Reconciliation, Session } from '@bolbahi/core';
+import { HealthDashboardScreen } from './screens/HealthDashboardScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { NotificationsScreen } from './screens/NotificationsScreen';
+import {
+  BeneficiaryRecord,
+  DayCloseSummary,
+  Reconciliation,
+  Session,
+  SupportedLanguage,
+  WorkerProfile,
+  WorkerRole
+} from '@bolbahi/core';
+import { getCurrentWorker, listRecords, registerWorker, loginWorker, setWorkerToken } from './api';
+import {
+  LayoutDashboard,
+  Mic,
+  ClipboardCheck,
+  BarChart3,
+  BookOpen,
+  Database,
+  ShieldAlert,
+  Wifi,
+  Settings,
+  Bell,
+  LogOut,
+  UserCheck,
+  Globe,
+  Sun,
+  Moon,
+  ChevronLeft,
+  ChevronRight
+} from 'lucide-react';
+
+// Extend Screen type to include settings and notifications
+export type AppScreen = Screen | 'settings' | 'notifications';
+
+function getInitialTheme(): boolean {
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem('bolbahi_theme');
+    if (saved === 'dark') return true;
+    if (saved === 'light') return false;
+  }
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return false;
+}
+
+function applyTheme(dark: boolean) {
+  const root = document.documentElement;
+  if (dark) {
+    root.setAttribute('data-theme', 'dark');
+  } else {
+    root.removeAttribute('data-theme');
+  }
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('bolbahi_theme', dark ? 'dark' : 'light');
+  }
+}
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 5) return 'Shubh Ratri';
+  if (hour < 12) return 'Namaste';
+  if (hour < 17) return 'Namaste';
+  if (hour < 21) return 'Shubh Sandhya';
+  return 'Shubh Ratri';
+}
+
+function formatTodayDate(): string {
+  return new Date().toLocaleDateString('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+}
+
+const LANGUAGES: { code: Language; label: string; script: string }[] = [
+  { code: 'hi', label: 'Hindi', script: 'हिन्दी' },
+  { code: 'kn', label: 'Kannada', script: 'ಕನ್ನಡ' },
+  { code: 'ta', label: 'Tamil', script: 'தமிழ்' },
+  { code: 'te', label: 'Telugu', script: 'తెలుగు' },
+  { code: 'ml', label: 'Malayalam', script: 'മലയാളം' },
+  { code: 'en', label: 'English', script: 'English' }
+];
+
+interface DockItem {
+  id: AppScreen;
+  label: string;
+  icon: React.FC<any>;
+  badge?: number;
+  section: 'main' | 'workspace' | 'system';
+}
 
 export const App: React.FC = () => {
-  const [currentScreen, setCurrentScreen] = useState<'speak' | 'review' | 'dashboard' | 'register' | 'memory' | 'accuracy'>('speak');
+  const [currentScreen, setCurrentScreen] = useState<AppScreen>('dashboard');
   const [lang, setLang] = useState<Language>('hi');
   const [isLargePrint, setIsLargePrint] = useState(false);
   const [isHighContrast, setIsHighContrast] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => getInitialTheme());
+  const [worker, setWorker] = useState<WorkerProfile | null>(null);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [showLangMenu, setShowLangMenu] = useState(false);
 
   const [session, setSession] = useState<Session | null>(null);
   const [records, setRecords] = useState<BeneficiaryRecord[]>([]);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [summary, setSummary] = useState<DayCloseSummary | null>(null);
   const [transcript, setTranscript] = useState('');
+  const [pendingReviewCount, setPendingReviewCount] = useState(0);
 
-  // Apply accessibility classes to body
-  useEffect(() => {
-    if (isLargePrint) {
-      document.body.classList.add('large-print');
-    } else {
-      document.body.classList.remove('large-print');
-    }
-  }, [isLargePrint]);
+  useEffect(() => { applyTheme(isDarkMode); }, [isDarkMode]);
+  useEffect(() => { document.body.classList.toggle('large-print', isLargePrint); }, [isLargePrint]);
+  useEffect(() => { document.body.classList.toggle('high-contrast', isHighContrast); }, [isHighContrast]);
 
   useEffect(() => {
-    if (isHighContrast) {
-      document.body.classList.add('high-contrast');
-    } else {
-      document.body.classList.remove('high-contrast');
+    getCurrentWorker().then((w) => { if (w) setWorker(w); });
+  }, []);
+
+  const refreshRecordsFromServer = useCallback(async () => {
+    try {
+      const persisted = await listRecords({ view: 'all' });
+      setRecords(persisted);
+      setPendingReviewCount(
+        persisted.filter(
+          (r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation' || r.status === 'incomplete'
+        ).length
+      );
+      if (persisted.length > 0) {
+        setTranscript(persisted.map((r) => r.segmentTranscript).join('\n'));
+      } else {
+        setTranscript('');
+      }
+    } catch {
+      // ignore
     }
-  }, [isHighContrast]);
+  }, []);
+
+  useEffect(() => {
+    refreshRecordsFromServer();
+  }, [worker, refreshRecordsFromServer]);
 
   const handleSessionReady = (data: {
     session: Session;
@@ -49,7 +162,28 @@ export const App: React.FC = () => {
     setReconciliation(data.reconciliation);
     setSummary(data.summary);
     setTranscript(data.session.transcript);
+    setPendingReviewCount(data.records.filter(r => r.status === 'awaiting_review').length);
     setCurrentScreen('review');
+  };
+
+  const handleRecordsLiveUpdate = (updatedRecords: BeneficiaryRecord[], sessionId: string) => {
+    setRecords(updatedRecords);
+    setPendingReviewCount(updatedRecords.filter(r => r.status === 'awaiting_review').length);
+    setSession((prev) =>
+      prev && prev.id === sessionId
+        ? prev
+        : {
+            id: sessionId,
+            createdAt: new Date().toISOString(),
+            consentGiven: true,
+            language: lang,
+            transcript: updatedRecords.map((r) => r.segmentTranscript).join(' '),
+            chunkStatus: { total: 1, processed: 1, failed: 0 },
+            extractorUsed: 'rules',
+            status: 'active'
+          }
+    );
+    setTranscript(updatedRecords.map((r) => r.segmentTranscript).join('\n'));
   };
 
   const handleDataReset = () => {
@@ -58,25 +192,332 @@ export const App: React.FC = () => {
     setReconciliation(null);
     setSummary(null);
     setTranscript('');
+    setPendingReviewCount(0);
     setCurrentScreen('speak');
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      <Navbar
-        currentScreen={currentScreen}
-        onSelectScreen={setCurrentScreen}
-        lang={lang}
-        onToggleLang={() => setLang(l => l === 'hi' ? 'en' : 'hi')}
-        isLargePrint={isLargePrint}
-        onToggleLargePrint={() => setIsLargePrint(p => !p)}
-        isHighContrast={isHighContrast}
-        onToggleHighContrast={() => setIsHighContrast(c => !c)}
-      />
+  const navigate = useCallback((screen: AppScreen) => {
+    setCurrentScreen(screen);
+  }, []);
 
-      <main style={{ flex: 1, paddingBottom: 40 }}>
+  const dockItems: DockItem[] = [
+    { id: 'dashboard', label: 'Home', icon: LayoutDashboard, section: 'main' },
+    { id: 'speak', label: 'Speak', icon: Mic, section: 'main' },
+    { id: 'review', label: 'Review', icon: ClipboardCheck, badge: pendingReviewCount || undefined, section: 'main' },
+    { id: 'summary', label: 'Aaj Ka Hisaab', icon: BarChart3, section: 'main' },
+    { id: 'register', label: 'Register', icon: BookOpen, section: 'main' },
+    { id: 'memory', label: 'Memory', icon: Database, section: 'workspace' },
+    { id: 'accuracy', label: 'Accuracy & Limits', icon: ShieldAlert, section: 'workspace' },
+    { id: 'health', label: 'API Health', icon: Wifi, section: 'workspace' },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: pendingReviewCount || undefined, section: 'system' },
+    { id: 'settings', label: 'Settings', icon: Settings, section: 'system' },
+  ];
+
+  const mainItems = dockItems.filter(d => d.section === 'main');
+  const workspaceItems = dockItems.filter(d => d.section === 'workspace');
+  const systemItems = dockItems.filter(d => d.section === 'system');
+
+  const workerInitial = worker?.name ? worker.name[0].toUpperCase() : '?';
+  const greeting = getTimeGreeting();
+
+  // Navbar still handles auth modals — render it hidden to keep modal logic
+  const [showNavbarAuthModal, setShowNavbarAuthModal] = useState(false);
+  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  const [authName, setAuthName] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
+  const [authRole, setAuthRole] = useState<WorkerRole>('ASHA');
+  const [authVillage, setAuthVillage] = useState('');
+  const [authPin, setAuthPin] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const handleWorkerAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      if (authTab === 'register') {
+        const res = await registerWorker({
+          name: authName,
+          phone: authPhone,
+          role: authRole,
+          village: authVillage || undefined,
+          preferredLanguage: lang as SupportedLanguage,
+          pin: authPin
+        });
+        setWorker(res.worker);
+      } else {
+        const res = await loginWorker(authPhone, authPin);
+        setWorker(res.worker);
+      }
+      setShowNavbarAuthModal(false);
+      setAuthPin('');
+    } catch (err: any) {
+      setAuthError(err.message || 'Authentication failed');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="studio-shell"
+      data-theme={isDarkMode ? 'dark' : undefined}
+      style={{ position: 'relative' }}
+    >
+      {/* ========== DOCK SIDEBAR ========== */}
+      <aside className={`studio-dock${dockCollapsed ? ' collapsed' : ''}`} aria-label="Navigation sidebar">
+        {/* Logo */}
+        <div
+          className="dock-logo"
+          onClick={() => navigate('dashboard')}
+          style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, padding: '18px 16px 12px', borderBottom: '1px solid var(--glass-border)' }}
+        >
+          <div style={{
+            width: 36, height: 36, borderRadius: 10,
+            background: 'linear-gradient(135deg, #E2573F 0%, #B03A25 100%)',
+            color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontWeight: 800, fontSize: 20, fontFamily: 'var(--font-serif)', flexShrink: 0,
+            boxShadow: '0 3px 10px rgba(226,87,63,0.4)'
+          }}>
+            ब
+          </div>
+          {!dockCollapsed && (
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '-0.02em', color: 'var(--text-primary)', lineHeight: 1.2 }}>BolBahi</div>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 500 }}>v1.2 · Field Assistant</div>
+            </div>
+          )}
+        </div>
+
+        {/* Collapse toggle */}
+        <button
+          onClick={() => setDockCollapsed(c => !c)}
+          aria-label={dockCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          style={{
+            position: 'absolute', top: 60, right: -14,
+            width: 28, height: 28, borderRadius: '50%',
+            background: 'var(--glass-bg-strong)', border: '1px solid var(--glass-border)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', zIndex: 10, boxShadow: '0 2px 8px rgba(0,0,0,0.12)'
+          }}
+        >
+          {dockCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+        </button>
+
+        {/* Greeting bar removed – greeting is shown in the page-header on the dashboard */}
+
+        {/* Nav items */}
+        <nav style={{ flex: 1, overflowY: 'auto', padding: '8px 10px' }}>
+          {/* MAIN */}
+          {!dockCollapsed && <div className="dock-section-label">MAIN</div>}
+          {mainItems.map(item => {
+            const isActive = currentScreen === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={`dock-item${isActive ? ' active' : ''}`}
+                onClick={() => navigate(item.id as AppScreen)}
+                title={dockCollapsed ? item.label : undefined}
+                style={{ position: 'relative' }}
+              >
+                <Icon size={18} />
+                {!dockCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                {item.badge && item.badge > 0 && (
+                  <span style={{
+                    minWidth: 18, height: 18, borderRadius: 9,
+                    background: '#E2573F', color: '#FFF',
+                    fontSize: '0.65rem', fontWeight: 700,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    padding: '0 4px',
+                    position: dockCollapsed ? 'absolute' : 'static',
+                    top: dockCollapsed ? 4 : undefined,
+                    right: dockCollapsed ? 4 : undefined
+                  }}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {/* WORKSPACE */}
+          {!dockCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>WORKSPACE</div>}
+          {dockCollapsed && <div style={{ height: 1, background: 'var(--glass-border)', margin: '10px 0' }} />}
+          {workspaceItems.map(item => {
+            const isActive = currentScreen === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={`dock-item${isActive ? ' active' : ''}`}
+                onClick={() => navigate(item.id as AppScreen)}
+                title={dockCollapsed ? item.label : undefined}
+              >
+                <Icon size={18} />
+                {!dockCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+              </button>
+            );
+          })}
+
+          {/* SYSTEM */}
+          {!dockCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>SYSTEM</div>}
+          {dockCollapsed && <div style={{ height: 1, background: 'var(--glass-border)', margin: '10px 0' }} />}
+          {systemItems.map(item => {
+            const isActive = currentScreen === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={`dock-item${isActive ? ' active' : ''}`}
+                onClick={() => navigate(item.id as AppScreen)}
+                title={dockCollapsed ? item.label : undefined}
+              >
+                <Icon size={18} />
+                {!dockCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Worker card at bottom */}
+        <div style={{
+          borderTop: '1px solid var(--glass-border)',
+          padding: '10px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10
+        }}>
+          <div
+            onClick={() => setShowNavbarAuthModal(true)}
+            style={{
+              width: 32, height: 32, borderRadius: '50%',
+              background: worker ? 'linear-gradient(135deg, #E2573F, #B03A25)' : 'var(--bg-subtle)',
+              color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontWeight: 700, fontSize: 14, cursor: 'pointer', flexShrink: 0,
+              border: '2px solid var(--glass-border)'
+            }}
+            title={worker ? `${worker.name} · ${worker.role}` : 'Sign in'}
+          >
+            {worker ? workerInitial : <UserCheck size={14} />}
+          </div>
+          {!dockCollapsed && (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {worker ? (
+                <>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {worker.name}
+                  </div>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{worker.role}</div>
+                </>
+              ) : (
+                <button
+                  onClick={() => setShowNavbarAuthModal(true)}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                >
+                  Sign in / Register
+                </button>
+              )}
+            </div>
+          )}
+          {/* Quick controls */}
+          {!dockCollapsed && (
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                onClick={() => setIsDarkMode(d => !d)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                title={isDarkMode ? 'Light mode' : 'Dark mode'}
+              >
+                {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+              <div style={{ position: 'relative' }}>
+                <button
+                  onClick={() => setShowLangMenu(m => !m)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700 }}
+                  title="Change language"
+                >
+                  <Globe size={14} />
+                </button>
+                {showLangMenu && (
+                  <div
+                    style={{
+                      position: 'absolute', bottom: 'calc(100% + 4px)', left: 0,
+                      background: 'var(--glass-bg-strong)', backdropFilter: 'blur(20px)',
+                      border: '1px solid var(--glass-border)', borderRadius: 12,
+                      padding: 6, minWidth: 150, zIndex: 999,
+                      boxShadow: 'var(--glass-shadow)'
+                    }}
+                    onMouseLeave={() => setShowLangMenu(false)}
+                  >
+                    {LANGUAGES.map(item => (
+                      <button
+                        key={item.code}
+                        onClick={() => { setLang(item.code); setShowLangMenu(false); }}
+                        style={{
+                          display: 'block', width: '100%', textAlign: 'left',
+                          padding: '7px 10px', border: 'none', borderRadius: 8,
+                          background: lang === item.code ? 'rgba(226,87,63,0.15)' : 'transparent',
+                          color: lang === item.code ? '#E2573F' : 'var(--text-primary)',
+                          fontWeight: lang === item.code ? 700 : 500,
+                          fontSize: '0.82rem', cursor: 'pointer'
+                        }}
+                      >
+                        {item.script}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* ========== MAIN CONTENT ========== */}
+      <main className="studio-main">
+        {/* Top bar on mobile */}
+        <div className="studio-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{
+              width: 30, height: 30, borderRadius: 8,
+              background: 'linear-gradient(135deg, #E2573F, #B03A25)',
+              color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontWeight: 800, fontSize: 17, fontFamily: 'var(--font-serif)'
+            }}>ब</div>
+            <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-primary)' }}>BolBahi</span>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setIsDarkMode(d => !d)} style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 8, padding: '5px 8px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+              {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+            <button onClick={() => setShowNavbarAuthModal(true)} style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 8, padding: '5px 8px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+              <UserCheck size={15} />
+            </button>
+          </div>
+        </div>
+
+        {/* Screens */}
+        {currentScreen === 'dashboard' && (
+          <DashboardScreen
+            lang={lang}
+            mode="home"
+            worker={worker}
+            sessionId={session?.id ?? null}
+            reconciliation={reconciliation}
+            summary={summary}
+            records={records}
+            onNavigate={(s) => navigate(s as AppScreen)}
+            onRecordsUpdated={setRecords}
+          />
+        )}
+
         {currentScreen === 'speak' && (
-          <SpeakScreen lang={lang} onSessionReady={handleSessionReady} />
+          <SpeakScreen
+            lang={lang}
+            onSessionReady={handleSessionReady}
+            onRecordsLiveUpdate={handleRecordsLiveUpdate}
+          />
         )}
 
         {currentScreen === 'review' && (
@@ -84,18 +525,23 @@ export const App: React.FC = () => {
             lang={lang}
             transcript={transcript}
             records={records}
-            onRecordsUpdated={(updated) => setRecords(updated)}
-            onGoToDashboard={() => setCurrentScreen('dashboard')}
+            onRecordsUpdated={setRecords}
+            onGoToDashboard={() => navigate('summary')}
+            onAskAssistant={() => navigate('speak')}
           />
         )}
 
-        {currentScreen === 'dashboard' && (
+        {currentScreen === 'summary' && (
           <DashboardScreen
             lang={lang}
+            mode="summary"
+            worker={worker}
+            sessionId={session?.id ?? null}
             reconciliation={reconciliation}
             summary={summary}
             records={records}
-            onGoToRegister={() => setCurrentScreen('register')}
+            onNavigate={(s) => navigate(s as AppScreen)}
+            onRecordsUpdated={setRecords}
           />
         )}
 
@@ -103,7 +549,7 @@ export const App: React.FC = () => {
           <RegisterScreen
             lang={lang}
             records={records}
-            onRecordsUpdated={(updated) => setRecords(updated)}
+            onRecordsUpdated={setRecords}
           />
         )}
 
@@ -114,26 +560,174 @@ export const App: React.FC = () => {
         {currentScreen === 'accuracy' && (
           <AccuracyScreen lang={lang} />
         )}
+
+        {currentScreen === 'health' && (
+          <HealthDashboardScreen lang={lang} />
+        )}
+
+        {currentScreen === 'settings' && (
+          <SettingsScreen
+            lang={lang}
+            worker={worker}
+            onDataChanged={refreshRecordsFromServer}
+            onOpenAuthModal={() => setShowNavbarAuthModal(true)}
+          />
+        )}
+
+        {currentScreen === 'notifications' && (
+          <NotificationsScreen
+            records={records}
+            onNavigate={(s) => navigate(s)}
+            onRecordsRefresh={refreshRecordsFromServer}
+          />
+        )}
       </main>
 
-      {/* Trust & Safety Khata Footer */}
-      <footer className="no-print" style={{
-        borderTop: '1px solid var(--border-khata)',
-        backgroundColor: 'var(--bg-card)',
-        padding: '16px 20px',
-        textAlign: 'center',
-        fontSize: '0.85rem',
-        color: 'var(--text-muted)'
-      }}>
-        <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-          <p style={{ fontWeight: 600, color: 'var(--text-ink)' }}>
-            बोलबही (Bolbahi) · Scaler x Wispr Flow "India Runs on Voice" Hackathon
-          </p>
-          <p style={{ marginTop: 4 }}>
-            Administrative visit debriefing & ledger filing. Not a diagnostic tool. Unconfirmed drafts never reach the register.
-          </p>
+      {/* Mobile bottom dock */}
+      <nav className="mobile-bottom-dock" aria-label="Mobile navigation">
+        {[
+          { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+          { id: 'speak', label: 'Speak', icon: Mic },
+          { id: 'review', label: 'Review', icon: ClipboardCheck },
+          { id: 'register', label: 'Register', icon: BookOpen },
+          { id: 'settings', label: 'More', icon: Settings },
+        ].map(item => {
+          const isActive = currentScreen === item.id;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              className={`mobile-dock-btn${isActive ? ' active' : ''}`}
+              onClick={() => navigate(item.id as AppScreen)}
+            >
+              <Icon size={20} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Hidden Navbar — keeps auth modal logic */}
+      <div style={{ display: 'none' }}>
+        <Navbar
+          currentScreen={currentScreen as Screen}
+          onSelectScreen={(s) => navigate(s)}
+          lang={lang}
+          onSelectLang={setLang}
+          isLargePrint={isLargePrint}
+          onToggleLargePrint={() => setIsLargePrint(p => !p)}
+          isHighContrast={isHighContrast}
+          onToggleHighContrast={() => setIsHighContrast(c => !c)}
+          isDarkMode={isDarkMode}
+          onToggleDarkMode={() => setIsDarkMode(d => !d)}
+          worker={worker}
+          onWorkerChanged={setWorker}
+        />
+      </div>
+
+      {/* Auth modal overlay — triggered by showNavbarAuthModal state */}
+      {showNavbarAuthModal && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.6)',
+            backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center',
+            justifyContent: 'center', zIndex: 500, padding: 16
+          }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowNavbarAuthModal(false); }}
+        >
+          <div className="glass-panel-strong" style={{ maxWidth: 420, width: '100%', padding: 28, borderRadius: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Worker Account</h2>
+              <button onClick={() => setShowNavbarAuthModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.3rem', color: 'var(--text-muted)' }}>×</button>
+            </div>
+            {worker ? (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0', borderBottom: '1px solid var(--glass-border)', marginBottom: 16 }}>
+                  <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'linear-gradient(135deg,#E2573F,#B03A25)', color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 22 }}>
+                    {workerInitial}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '1rem' }}>{worker.name}</div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{worker.role}{worker.village ? ` · ${worker.village}` : ''}</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => { setWorkerToken(''); setWorker(null); setShowNavbarAuthModal(false); }}
+                  style={{ width: '100%', padding: '10px 0', borderRadius: 10, background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.3)', color: '#dc2626', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                >
+                  <LogOut size={16} /> Sign Out
+                </button>
+              </div>
+            ) : (
+              <div>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+                  <button
+                    type="button"
+                    onClick={() => { setAuthTab('register'); setAuthError(null); }}
+                    className={authTab === 'register' ? 'btn-primary' : 'btn-secondary'}
+                    style={{ flex: 1, minHeight: 38, background: authTab === 'register' ? 'var(--terracotta-gradient)' : undefined, border: authTab === 'register' ? 'none' : undefined }}
+                  >
+                    Register Worker
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setAuthTab('login'); setAuthError(null); }}
+                    className={authTab === 'login' ? 'btn-primary' : 'btn-secondary'}
+                    style={{ flex: 1, minHeight: 38, background: authTab === 'login' ? 'var(--terracotta-gradient)' : undefined, border: authTab === 'login' ? 'none' : undefined }}
+                  >
+                    Sign In
+                  </button>
+                </div>
+
+                {authError && (
+                  <div className="badge badge-danger" style={{ width: '100%', padding: '8px 12px', borderRadius: 8, marginBottom: 12 }}>
+                    {authError}
+                  </div>
+                )}
+
+                <form onSubmit={handleWorkerAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {authTab === 'register' && (
+                    <>
+                      <div>
+                        <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Full Name *</label>
+                        <input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder="e.g. Meena Devi" />
+                      </div>
+                      <div className="grid-2" style={{ gap: 10 }}>
+                        <div>
+                          <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Role</label>
+                          <select value={authRole} onChange={(e) => setAuthRole(e.target.value as WorkerRole)}>
+                            <option value="ASHA">ASHA Worker</option>
+                            <option value="ANM">ANM</option>
+                            <option value="Anganwadi">Anganwadi Worker</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Village / Area</label>
+                          <input type="text" value={authVillage} onChange={(e) => setAuthVillage(e.target.value)} placeholder="e.g. Kalyanpur" />
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Phone Number *</label>
+                    <input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} placeholder="10-digit mobile number" />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>4+ Digit PIN *</label>
+                    <input type="password" required minLength={4} value={authPin} onChange={(e) => setAuthPin(e.target.value)} placeholder="Create or enter PIN" />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                    <button type="button" onClick={() => setShowNavbarAuthModal(false)} className="btn-secondary">Cancel</button>
+                    <button type="submit" disabled={authBusy} className="btn-primary" style={{ background: 'var(--terracotta-gradient)', border: 'none' }}>
+                      {authBusy ? 'Saving...' : (authTab === 'register' ? 'Create Account' : 'Sign In')}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
         </div>
-      </footer>
+      )}
     </div>
   );
 };

@@ -10,30 +10,40 @@ services:
     environment:
       - PORT=3000
       - NODE_ENV=production
-      - BOLBAHI_ACCESS_CODE=bolbahi2026
+      - BOLBAHI_ACCESS_CODE=${BOLBAHI_ACCESS_CODE:-bolbahi2026}
       - DATA_DIR=/app/data
-      - STT_PROVIDER=mock
-      - SARVAM_API_KEY=
-      - EXTRACTOR=rules
-      - HINDSIGHT_BASE_URL=http://hindsight:8888
-      - HINDSIGHT_API_KEY=
+      - DATABASE_URL=postgresql://bolbahi:bolbahi@postgres:5432/bolbahi
+      - STT_PROVIDER=${STT_PROVIDER:-sarvam}
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - EXTRACTOR=${EXTRACTOR:-rules}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-local}
     volumes:
       - bolbahi-data:/app/data
     depends_on:
-      hindsight:
-        condition: service_started
+      postgres:
+        condition: service_healthy
 
-  # Optional local Vectorize Hindsight memory engine
-  hindsight:
-    image: vectorize/hindsight:latest
-    container_name: bolbahi-hindsight
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: bolbahi-postgres
     restart: unless-stopped
-    ports:
-      - "8888:8888"
     environment:
-      - PORT=8888
-      # Provide an LLM API key if enabling Hindsight memory extraction
-      - OPENAI_API_KEY=
+      - POSTGRES_USER=bolbahi
+      - POSTGRES_PASSWORD=bolbahi
+      - POSTGRES_DB=bolbahi
+    ports:
+      - "5432:5432"
+    volumes:
+      - bolbahi-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bolbahi -d bolbahi"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   bolbahi-data:
+  bolbahi-pgdata:

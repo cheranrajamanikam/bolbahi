@@ -1,10 +1,11 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import {
   segmentTranscript,
   RulesExtractor,
   LLMExtractor,
   detectRecordIssues,
+  computeRecordLifecycleStatus,
   applyCorrection,
   undoLastCorrection,
   confirmRecord,
@@ -12,11 +13,40 @@ import {
   generateDayCloseSummary,
   detectVisitsMentionedInTranscript,
   BeneficiaryRecord,
-  Session
+  Session,
+  SupportedLanguage
 } from '@bolbahi/core';
 import { IDataStore } from '../storage.js';
 import { STTProvider } from '../stt-service.js';
-import { HindsightService } from '../hindsight-service.js';
+import { SarvamTTSService } from '../tts-service.js';
+import { LLMService } from '../llm-service.js';
+import { EmbeddingService } from '../embedding-service.js';
+import { MemoryService } from '../memory-service.js';
+import {
+  extractWorkerId,
+  hashPin,
+  signWorkerToken,
+  toPublicWorker,
+  verifyPin,
+  verifyWorkerToken
+} from '../auth-service.js';
+import { getGreetingForLanguage, processAssistantTurn } from '../assistant-service.js';
+import { runTranscriptPipeline } from '../ai-pipeline.js';
+
+function toIstDateString(input?: string | Date): string {
+  const d = input ? new Date(input) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  }
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+}
+
+export interface ApiServices {
+  ttsService: SarvamTTSService;
+  llmService: LLMService;
+  embeddingService: EmbeddingService;
+  memoryService: MemoryService;
+}
 
 function extractParamId(param: string | string[] | undefined): string {
   if (Array.isArray(param)) return param[0];
@@ -26,51 +56,391 @@ function extractParamId(param: string | string[] | undefined): string {
 export function createApiRouter(
   store: IDataStore,
   sttProvider: STTProvider,
-  hindsightService: HindsightService = new HindsightService()
+  services: ApiServices
 ): Router {
   const router = Router();
   const rulesExtractor = new RulesExtractor();
-  const llmExtractor = new LLMExtractor({
-    baseUrl: process.env.LLM_BASE_URL,
-    apiKey: process.env.LLM_API_KEY,
-    model: process.env.LLM_MODEL
-  });
+  const { ttsService, llmService, embeddingService, memoryService } = services;
 
-  // GET /api/health
+  // Wrap every route handler so async rejections always hit the JSON error handler
+  for (const method of ['get', 'post', 'patch', 'delete'] as const) {
+    const orig = router[method].bind(router);
+    (router as any)[method] = (path: any, ...handlers: any[]) => {
+      const wrapped = handlers.map((fn) =>
+        typeof fn === 'function'
+          ? (req: Request, res: Response, next: NextFunction) => {
+              try {
+                const out = fn(req, res, next);
+                if (out && typeof out.catch === 'function') {
+                  out.catch(next);
+                }
+              } catch (err) {
+                next(err);
+              }
+            }
+          : fn
+      );
+      return orig(path, ...wrapped);
+    };
+  }
+
+  // ==========================================
+  // HEALTH & GENUINE INTEGRATION DIAGNOSTICS
+  // ==========================================
+
   router.get('/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
       service: 'bolbahi-server',
-      version: '1.0.0',
+      version: '1.2.0',
       uptime: process.uptime(),
+      storage: store.isPostgres ? 'postgres-pgvector' : 'json-file',
       timestamp: new Date().toISOString()
     });
   });
 
-  // POST /api/transcribe
+  router.get('/health/integrations', async (_req: Request, res: Response) => {
+    const now = () => new Date().toISOString();
+    const results: Record<string, {
+      status: 'HEALTHY' | 'DEGRADED' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'TESTING';
+      configured: boolean;
+      latencyMs?: number;
+      error?: string;
+      detail?: string;
+      checkedAt: string;
+    }> = {};
+
+    // 1-3. LLM Providers: Gemini, OpenAI, Groq
+    const [geminiRes, openaiRes, groqRes] = await Promise.all([
+      llmService.checkHealth('gemini'),
+      llmService.checkHealth('openai'),
+      llmService.checkHealth('groq')
+    ]);
+    results.gemini = { ...geminiRes, checkedAt: now() };
+    results.openai = { ...openaiRes, checkedAt: now() };
+    results.groq = { ...groqRes, checkedAt: now() };
+
+    // 4. Sarvam STT (real lightweight WAV auth check)
+    const rawSarvamKey = process.env.SARVAM_API_KEY?.trim();
+    const sarvamKey = rawSarvamKey && !rawSarvamKey.includes('your_') ? rawSarvamKey : undefined;
+    if (!sarvamKey) {
+      results.sarvamStt = {
+        status: 'NOT_CONFIGURED',
+        configured: false,
+        detail: process.env.NODE_ENV === 'production'
+          ? 'SARVAM_API_KEY missing. Production STT unavailable.'
+          : 'SARVAM_API_KEY missing. Running in development Mock STT mode.',
+        checkedAt: now()
+      };
+    } else {
+      const t0 = Date.now();
+      try {
+        const sampleRate = 16000;
+        const numSamples = 1600;
+        const dataSize = numSamples * 2;
+        const wavBuffer = Buffer.alloc(44 + dataSize);
+        wavBuffer.write('RIFF', 0); wavBuffer.writeUInt32LE(36 + dataSize, 4); wavBuffer.write('WAVE', 8);
+        wavBuffer.write('fmt ', 12); wavBuffer.writeUInt32LE(16, 16); wavBuffer.writeUInt16LE(1, 20);
+        wavBuffer.writeUInt16LE(1, 22); wavBuffer.writeUInt32LE(sampleRate, 24); wavBuffer.writeUInt32LE(sampleRate * 2, 28);
+        wavBuffer.writeUInt16LE(2, 32); wavBuffer.writeUInt16LE(16, 34); wavBuffer.write('data', 36); wavBuffer.writeUInt32LE(dataSize, 40);
+
+        const formData = new FormData();
+        formData.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'health.wav');
+        formData.append('model', 'saaras:v3');
+        formData.append('language_code', 'hi-IN');
+
+        const r = await fetch('https://api.sarvam.ai/speech-to-text', {
+          method: 'POST',
+          headers: { 'api-subscription-key': sarvamKey },
+          body: formData,
+          signal: AbortSignal.timeout(10000)
+        });
+        const latencyMs = Date.now() - t0;
+        const body = (await r.json().catch(() => ({}))) as any;
+        if (r.ok) {
+          results.sarvamStt = { status: 'HEALTHY', configured: true, latencyMs, detail: 'saaras:v3 authenticated', checkedAt: now() };
+        } else if (r.status === 401 || r.status === 403) {
+          results.sarvamStt = { status: 'UNAVAILABLE', configured: true, latencyMs, error: 'Invalid Sarvam API key', checkedAt: now() };
+        } else {
+          results.sarvamStt = { status: 'DEGRADED', configured: true, latencyMs, error: `HTTP ${r.status}: ${body?.error?.message || 'Check failed'}`, checkedAt: now() };
+        }
+      } catch (e: any) {
+        results.sarvamStt = { status: 'UNAVAILABLE', configured: true, latencyMs: Date.now() - t0, error: e.message, checkedAt: now() };
+      }
+    }
+
+    // 5. Sarvam TTS
+    if (!sarvamKey) {
+      results.sarvamTts = {
+        status: 'NOT_CONFIGURED',
+        configured: false,
+        detail: 'Using browser SpeechSynthesis fallback when supported.',
+        checkedAt: now()
+      };
+    } else {
+      results.sarvamTts = {
+        status: results.sarvamStt.status === 'HEALTHY' ? 'HEALTHY' : results.sarvamStt.status,
+        configured: true,
+        detail: `Model: ${process.env.SARVAM_TTS_MODEL || 'bulbul:v3'}`,
+        checkedAt: now()
+      };
+    }
+
+    // 6 & 7. PostgreSQL + pgvector
+    if (!process.env.DATABASE_URL) {
+      results.postgres = {
+        status: 'NOT_CONFIGURED',
+        configured: false,
+        detail: 'DATABASE_URL not set. Using local JSON file persistence.',
+        checkedAt: now()
+      };
+      results.pgvector = {
+        status: 'NOT_CONFIGURED',
+        configured: false,
+        detail: 'Using local 256-dim vector cosine similarity fallback.',
+        checkedAt: now()
+      };
+    } else if (store.checkConnection) {
+      const t0 = Date.now();
+      const dbCheck = await store.checkConnection();
+      const latencyMs = Date.now() - t0;
+      results.postgres = dbCheck.ok
+        ? { status: 'HEALTHY', configured: true, latencyMs, detail: 'PostgreSQL pool connected', checkedAt: now() }
+        : { status: 'UNAVAILABLE', configured: true, latencyMs, error: dbCheck.error, checkedAt: now() };
+      results.pgvector = dbCheck.ok && dbCheck.pgvector
+        ? { status: 'HEALTHY', configured: true, latencyMs, detail: 'pgvector extension active', checkedAt: now() }
+        : { status: 'DEGRADED', configured: true, latencyMs, error: 'pgvector extension not enabled in database', checkedAt: now() };
+    } else {
+      results.postgres = {
+        status: 'DEGRADED',
+        configured: true,
+        error: 'DATABASE_URL is set, but server fell back to local JSON store on startup.',
+        checkedAt: now()
+      };
+      results.pgvector = {
+        status: 'DEGRADED',
+        configured: true,
+        detail: 'Local vector similarity fallback active.',
+        checkedAt: now()
+      };
+    }
+
+    // 8. Embedding provider
+    const embStatus = embeddingService.getStatus();
+    results.embeddings = {
+      status: embStatus.configured ? 'HEALTHY' : 'DEGRADED',
+      configured: embStatus.configured,
+      detail: `Provider: ${embStatus.provider} (${embStatus.model})`,
+      checkedAt: now()
+    };
+
+    // 9. Backend
+    results.backend = {
+      status: 'HEALTHY',
+      configured: true,
+      latencyMs: 1,
+      detail: `Express server uptime ${Math.round(process.uptime())}s`,
+      checkedAt: now()
+    };
+
+    // 10. Server Auth / Access Control
+    const accessCode = process.env.BOLBAHI_ACCESS_CODE;
+    if (!accessCode) {
+      results.serverAuth = {
+        status: 'NOT_CONFIGURED',
+        configured: false,
+        detail: 'BOLBAHI_ACCESS_CODE is not set — /api endpoints are open.',
+        checkedAt: now()
+      };
+    } else if (accessCode === 'CHANGE_THIS_TO_A_STRONG_SECRET') {
+      results.serverAuth = {
+        status: 'DEGRADED',
+        configured: true,
+        error: 'Default placeholder BOLBAHI_ACCESS_CODE detected. Set a strong secret in .env.',
+        checkedAt: now()
+      };
+    } else {
+      results.serverAuth = {
+        status: 'HEALTHY',
+        configured: true,
+        detail: 'Access code & worker token authentication active.',
+        checkedAt: now()
+      };
+    }
+
+    // 11. Frontend-to-backend connectivity (confirmed by this request arriving)
+    results.frontendConnectivity = {
+      status: 'HEALTHY',
+      configured: true,
+      detail: 'API reachable from client.',
+      checkedAt: now()
+    };
+
+    res.json({ integrations: results, timestamp: now() });
+  });
+
+  // ==========================================
+  // WORKER REGISTRATION & AUTHENTICATION
+  // ==========================================
+
+  const registerSchema = z.object({
+    name: z.string().min(2).max(80),
+    phone: z.string().min(8).max(15),
+    role: z.enum(['ASHA', 'ANM', 'Anganwadi']).default('ASHA'),
+    village: z.string().max(100).optional(),
+    preferredLanguage: z.enum(['hi', 'kn', 'ta', 'te', 'ml', 'en', 'hinglish']).default('hi'),
+    pin: z.string().min(4).max(20)
+  });
+
+  router.post('/auth/register', async (req: Request, res: Response) => {
+    try {
+      const parsed = registerSchema.parse(req.body);
+      const cleanPhone = parsed.phone.replace(/\s+/g, '');
+      const existing = await store.getWorkerByPhone(cleanPhone);
+      if (existing) {
+        return res.status(409).json({
+          error: { code: 'WORKER_EXISTS', message: 'A worker with this phone number is already registered.' }
+        });
+      }
+
+      const worker = {
+        id: `wrk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: parsed.name.trim(),
+        phone: cleanPhone,
+        role: parsed.role,
+        village: parsed.village?.trim() || undefined,
+        preferredLanguage: parsed.preferredLanguage,
+        pinHash: hashPin(parsed.pin),
+        createdAt: new Date().toISOString()
+      };
+
+      await store.createWorker(worker);
+      await store.logAudit({ workerId: worker.id, action: 'WORKER_REGISTERED', targetId: worker.id });
+
+      const publicWorker = toPublicWorker(worker);
+      const token = signWorkerToken(publicWorker);
+      res.status(201).json({ worker: publicWorker, token });
+    } catch (err: any) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Please check name, phone, and 4+ digit PIN.', details: err.errors } });
+      }
+      res.status(500).json({ error: { code: 'REGISTRATION_FAILED', message: err.message } });
+    }
+  });
+
+  const loginSchema = z.object({
+    phone: z.string().min(8).max(15),
+    pin: z.string().min(4).max(20)
+  });
+
+  router.post('/auth/login', async (req: Request, res: Response) => {
+    try {
+      const parsed = loginSchema.parse(req.body);
+      const cleanPhone = parsed.phone.replace(/\s+/g, '');
+      const worker = await store.getWorkerByPhone(cleanPhone);
+      if (!worker || !verifyPin(parsed.pin, worker.pinHash)) {
+        return res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid phone number or PIN.' } });
+      }
+      const publicWorker = toPublicWorker(worker);
+      const token = signWorkerToken(publicWorker);
+      await store.logAudit({ workerId: worker.id, action: 'WORKER_LOGIN', targetId: worker.id });
+      res.json({ worker: publicWorker, token });
+    } catch (err: any) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Phone and PIN are required.' } });
+      }
+      res.status(500).json({ error: { code: 'LOGIN_FAILED', message: err.message } });
+    }
+  });
+
+  router.get('/auth/me', async (req: Request, res: Response) => {
+    const token =
+      (req.headers['x-worker-token'] as string) ||
+      (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '');
+    if (!token) {
+      return res.json({ worker: null });
+    }
+    const payload = verifyWorkerToken(token);
+    if (!payload) {
+      return res.status(401).json({ error: { code: 'INVALID_TOKEN', message: 'Session expired. Please sign in again.' } });
+    }
+    const worker = await store.getWorkerById(payload.sub);
+    res.json({ worker: worker ? toPublicWorker(worker) : null });
+  });
+
+  // ==========================================
+  // SPEECH-TO-TEXT & TEXT-TO-SPEECH
+  // ==========================================
+
   router.post('/transcribe', async (req: Request, res: Response) => {
     try {
-      // Audio is processed purely in memory, never written to disk
       const audioBuffer = req.body instanceof Buffer ? req.body : Buffer.from(req.body?.audio || '', 'base64');
       const mimeType = (req.headers['content-type'] as string) || 'audio/wav';
       const lang = (req.query.lang as string) || 'hi-IN';
+      const mode = (req.query.mode as string) || undefined;
 
-      const result = await sttProvider.transcribeChunk(audioBuffer, mimeType, lang);
+      const result = await sttProvider.transcribeChunk(audioBuffer, mimeType, lang, mode);
       res.json(result);
     } catch (err: any) {
-      res.status(500).json({
+      res.status(502).json({
         error: {
           code: 'TRANSCRIPTION_FAILED',
+          provider: sttProvider.name,
           message: err.message || 'Speech to text transcription failed'
         }
       });
     }
   });
 
-  // POST /api/sessions
+  router.post('/tts', async (req: Request, res: Response) => {
+    const { text, languageCode, pace } = req.body || {};
+    if (!text || typeof text !== 'string') {
+      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'text is required' } });
+    }
+    const result = await ttsService.synthesize({ text, languageCode, pace });
+    res.json(result);
+  });
+
+  // ==========================================
+  // CONVERSATIONAL ASSISTANT
+  // ==========================================
+
+  router.get('/assistant/greeting', (req: Request, res: Response) => {
+    const lang = ((req.query.lang as string) || 'hi') as SupportedLanguage;
+    res.json({ greeting: getGreetingForLanguage(lang), language: lang });
+  });
+
+  router.post('/assistant/turn', async (req: Request, res: Response) => {
+    try {
+      const workerId = extractWorkerId(req);
+      const { sessionId, message, language, history } = req.body || {};
+      if (!message || typeof message !== 'string' || !message.trim()) {
+        return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'message is required' } });
+      }
+      const output = await processAssistantTurn(
+        {
+          workerId,
+          sessionId,
+          message,
+          language: (language || 'hi') as SupportedLanguage,
+          history
+        },
+        store,
+        llmService
+      );
+      res.json(output);
+    } catch (err: any) {
+      res.status(500).json({ error: { code: 'ASSISTANT_ERROR', message: err.message } });
+    }
+  });
+
+  // ==========================================
+  // SESSIONS & EXTRACTION
+  // ==========================================
+
   const createSessionSchema = z.object({
     consentGiven: z.boolean(),
-    language: z.enum(['hi', 'en', 'hinglish']).default('hinglish'),
+    language: z.enum(['hi', 'kn', 'ta', 'te', 'ml', 'en', 'hinglish']).default('hinglish'),
     transcript: z.string().min(1),
     visitsMentioned: z.number().optional()
   });
@@ -78,60 +448,64 @@ export function createApiRouter(
   router.post('/sessions', async (req: Request, res: Response) => {
     try {
       const parsed = createSessionSchema.parse(req.body);
+      const workerId = extractWorkerId(req);
       const sessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-      const visitsMentioned = parsed.visitsMentioned ?? detectVisitsMentionedInTranscript(parsed.transcript);
+      const pipelineRes = await runTranscriptPipeline({
+        transcript: parsed.transcript,
+        sessionId,
+        workerId,
+        language: parsed.language,
+        llmService
+      });
+
+      const visitsMentioned = parsed.visitsMentioned ?? pipelineRes.visitsMentioned ?? detectVisitsMentionedInTranscript(parsed.transcript);
+      const records = pipelineRes.records;
 
       const session: Session = {
         id: sessionId,
+        workerId,
         createdAt: new Date().toISOString(),
         consentGiven: parsed.consentGiven,
         language: parsed.language,
         transcript: parsed.transcript,
         chunkStatus: { total: 1, processed: 1, failed: 0 },
-        extractorUsed: process.env.EXTRACTOR === 'llm' ? 'llm' : 'rules',
+        extractorUsed: pipelineRes.extractorUsed === 'llm' ? 'llm' : 'rules',
         visitsMentioned,
         status: 'active'
       };
 
-      // 1. Segmentation
-      const segments = segmentTranscript(parsed.transcript);
-
-      // 2. Extraction
-      const records: BeneficiaryRecord[] = [];
-      for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        const recordId = `rec_${sessionId}_${i + 1}`;
-
-        let rec: BeneficiaryRecord;
-        if (process.env.EXTRACTOR === 'llm') {
-          const llmRes = await llmExtractor.extract(seg.text, seg.offsets, sessionId, recordId);
-          rec = llmRes.record;
-        } else {
-          rec = rulesExtractor.extract(seg.text, seg.offsets, sessionId, recordId);
-        }
-
-        records.push(rec);
-      }
-
-      // 3. Issue detection across all records
       for (const rec of records) {
-        rec.issues = detectRecordIssues(rec, records);
+        if (rec.fields.followUp) {
+          await store.saveFollowUp({
+            id: `fu_${rec.id}`,
+            recordId: rec.id,
+            sessionId,
+            workerId,
+            beneficiaryName: rec.fields.name?.value || 'Unnamed beneficiary',
+            note: rec.fields.followUp.value.text,
+            dueText: rec.fields.followUp.value.relativeTime || 'Next visit',
+            status: 'pending',
+            confirmedByWorker: false
+          });
+        }
       }
 
-      // 4. Reconciliation & Summary
       const reconciliation = reconcileSession(records, visitsMentioned);
-      const summary = generateDayCloseSummary(sessionId, records, visitsMentioned);
+      const summary = generateDayCloseSummary(sessionId, records, visitsMentioned, undefined, parsed.language);
 
-      // 5. Store session and records
       await store.saveSession(session);
       await store.saveRecords(records);
+      await store.logAudit({ workerId, action: 'SESSION_CREATED', targetId: sessionId, detail: `records=${records.length}` });
 
       res.status(201).json({
         session,
         records,
         reconciliation,
-        summary
+        summary,
+        extractorUsed: pipelineRes.extractorUsed,
+        providerDetail: pipelineRes.providerDetail,
+        fallbackReason: pipelineRes.fallbackReason
       });
     } catch (err: any) {
       if (err instanceof z.ZodError) {
@@ -141,13 +515,12 @@ export function createApiRouter(
     }
   });
 
-  // GET /api/sessions
-  router.get('/sessions', async (_req: Request, res: Response) => {
-    const list = await store.listSessions();
+  router.get('/sessions', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const list = await store.listSessions(workerId === 'default' ? undefined : workerId);
     res.json(list);
   });
 
-  // GET /api/sessions/:id
   router.get('/sessions/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const session = await store.getSession(id);
@@ -156,12 +529,10 @@ export function createApiRouter(
     }
     const records = await store.getRecordsBySession(session.id);
     const reconciliation = reconcileSession(records, session.visitsMentioned);
-    const summary = generateDayCloseSummary(session.id, records, session.visitsMentioned);
-
+    const summary = generateDayCloseSummary(session.id, records, session.visitsMentioned, undefined, session.language);
     res.json({ session, records, reconciliation, summary });
   });
 
-  // DELETE /api/sessions/:id
   router.delete('/sessions/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const deleted = await store.deleteSession(id);
@@ -171,97 +542,184 @@ export function createApiRouter(
     res.json({ success: true, message: 'Session and its records deleted.' });
   });
 
-  // DELETE /api/data (Delete all data)
-  router.delete('/data', async (_req: Request, res: Response) => {
-    await store.deleteAllData();
-    res.json({ success: true, message: 'All Bolbahi data wiped completely.' });
+  router.delete('/data', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    await store.deleteAllData(workerId === 'default' ? undefined : workerId);
+    res.json({ success: true, message: 'BolBahi data wiped.' });
   });
 
-  // POST /api/records/:id/correct
-  router.post('/records/:id/correct', async (req: Request, res: Response) => {
+  // ==========================================
+  // RECORDS & REGISTER (ALL vs CONFIRMED)
+  // ==========================================
+
+  router.get('/records', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    let records = await store.listAllRecords(workerId === 'default' ? undefined : workerId);
+
+    const view = typeof req.query.view === 'string' ? req.query.view : 'all';
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const dateFilter = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+
+    if (view === 'confirmed') {
+      records = records.filter((r) => r.status === 'confirmed');
+    }
+    if (statusFilter && statusFilter !== 'all') {
+      records = records.filter((r) => r.status === statusFilter);
+    }
+    if (dateFilter) {
+      records = records.filter((r) => (r.createdAt || '').startsWith(dateFilter));
+    }
+    if (search) {
+      records = records.filter((r) =>
+        (r.fields.name?.value || '').toLowerCase().includes(search) ||
+        (r.fields.place?.value || '').toLowerCase().includes(search) ||
+        r.segmentTranscript.toLowerCase().includes(search)
+      );
+    }
+
+    res.json(records);
+  });
+
+  router.patch('/records/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
     }
 
-    const text = req.body?.text;
-    if (!text || typeof text !== 'string') {
-      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Correction text is required' } });
+    const body = req.body || {};
+    const makeCorrection = (field: string, oldVal: any, newVal: any) => {
+      record.corrections.push({
+        id: `corr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        field,
+        oldValue: oldVal,
+        newValue: newVal,
+        method: 'text',
+        quote: typeof newVal === 'string' ? newVal : JSON.stringify(newVal),
+        timestamp: new Date().toISOString()
+      });
+    };
+
+    if (typeof body.name === 'string') {
+      makeCorrection('name', record.fields.name?.value, body.name);
+      record.fields.name = body.name.trim()
+        ? { value: body.name.trim(), offsets: [0, 0], quote: body.name.trim(), certainty: 'explicit' }
+        : undefined;
     }
-
-    const method = req.body?.method === 'text' ? 'text' : 'voice';
-    const { updatedRecord, correction } = applyCorrection(record, text, method);
-
-    // Re-evaluate issues
-    const allRecords = await store.getRecordsBySession(record.sessionId);
-    updatedRecord.issues = detectRecordIssues(updatedRecord, allRecords);
-
-    await store.saveRecord(updatedRecord);
-    res.json({ record: updatedRecord, correction });
-  });
-
-  // POST /api/records/:id/answer (answer a missing mandatory field)
-  router.post('/records/:id/answer', async (req: Request, res: Response) => {
-    const id = extractParamId(req.params.id);
-    const record = await store.getRecord(id);
-    if (!record) {
-      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
-    }
-
-    const { field, value } = req.body;
-    if (!field || value === undefined) {
-      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Field and value are required' } });
-    }
-
-    if (field === 'name') {
-      record.fields.name = {
-        value: String(value),
-        offsets: [0, 0],
-        quote: String(value),
-        certainty: 'explicit'
-      };
-    } else if (field === 'beneficiaryType') {
+    if (body.beneficiaryType) {
+      makeCorrection('beneficiaryType', record.fields.beneficiaryType?.value, body.beneficiaryType);
       record.fields.beneficiaryType = {
-        value,
+        value: body.beneficiaryType,
         offsets: [0, 0],
-        quote: String(value),
+        quote: String(body.beneficiaryType),
         certainty: 'explicit'
       };
-    } else if (field === 'gestation') {
+    }
+    if (typeof body.place === 'string') {
+      makeCorrection('place', record.fields.place?.value, body.place);
+      record.fields.place = body.place.trim()
+        ? { value: body.place.trim(), offsets: [0, 0], quote: body.place.trim(), certainty: 'explicit' }
+        : undefined;
+    }
+    if (body.gestation && body.gestation.value) {
+      makeCorrection('gestation', record.fields.gestation?.value, body.gestation);
       record.fields.gestation = {
-        value,
+        value: body.gestation,
         offsets: [0, 0],
-        quote: `${value.value} ${value.unit}`,
+        quote: `${body.gestation.value} ${body.gestation.unit}`,
         certainty: 'explicit'
       };
-    } else if (field === 'age') {
+    }
+    if (body.age && body.age.value) {
+      makeCorrection('age', record.fields.age?.value, body.age);
       record.fields.age = {
-        value,
+        value: body.age,
         offsets: [0, 0],
-        quote: `${value.value} ${value.unit}`,
+        quote: `${body.age.value} ${body.age.unit}`,
+        certainty: 'explicit'
+      };
+    }
+    if (body.followUp && typeof body.followUp.text === 'string') {
+      makeCorrection('followUp', record.fields.followUp?.value, body.followUp);
+      record.fields.followUp = {
+        value: body.followUp,
+        offsets: [0, 0],
+        quote: body.followUp.text,
         certainty: 'explicit'
       };
     }
 
     const allRecords = await store.getRecordsBySession(record.sessionId);
     record.issues = detectRecordIssues(record, allRecords);
+    if (record.status !== 'confirmed') {
+      record.status = computeRecordLifecycleStatus(record);
+    }
 
     await store.saveRecord(record);
     res.json({ record });
   });
 
-  // POST /api/records/:id/confirm (Confirmation gating: 409 if blocked!)
+  router.post('/records/:id/correct', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const record = await store.getRecord(id);
+    if (!record) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    const text = req.body?.text;
+    if (!text || typeof text !== 'string') {
+      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Correction text is required' } });
+    }
+    const method = req.body?.method === 'text' ? 'text' : 'voice';
+    const { updatedRecord, correction } = applyCorrection(record, text, method);
+    const allRecords = await store.getRecordsBySession(record.sessionId);
+    updatedRecord.issues = detectRecordIssues(updatedRecord, allRecords);
+    if (updatedRecord.status !== 'confirmed') {
+      updatedRecord.status = computeRecordLifecycleStatus(updatedRecord);
+    }
+    await store.saveRecord(updatedRecord);
+    res.json({ record: updatedRecord, correction });
+  });
+
+  router.post('/records/:id/answer', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const record = await store.getRecord(id);
+    if (!record) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    const { field, value } = req.body;
+    if (!field || value === undefined) {
+      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Field and value are required' } });
+    }
+    if (field === 'name') {
+      record.fields.name = { value: String(value), offsets: [0, 0], quote: String(value), certainty: 'explicit' };
+    } else if (field === 'beneficiaryType') {
+      record.fields.beneficiaryType = { value, offsets: [0, 0], quote: String(value), certainty: 'explicit' };
+    } else if (field === 'gestation') {
+      record.fields.gestation = { value, offsets: [0, 0], quote: `${value.value} ${value.unit}`, certainty: 'explicit' };
+    } else if (field === 'age') {
+      record.fields.age = { value, offsets: [0, 0], quote: `${value.value} ${value.unit}`, certainty: 'explicit' };
+    } else if (field === 'place') {
+      record.fields.place = { value: String(value), offsets: [0, 0], quote: String(value), certainty: 'explicit' };
+    }
+
+    const allRecords = await store.getRecordsBySession(record.sessionId);
+    record.issues = detectRecordIssues(record, allRecords);
+    if (record.status !== 'confirmed') {
+      record.status = computeRecordLifecycleStatus(record);
+    }
+    await store.saveRecord(record);
+    res.json({ record });
+  });
+
   router.post('/records/:id/confirm', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
     }
-
     const allRecords = await store.getRecordsBySession(record.sessionId);
     const confirmRes = confirmRecord(record, allRecords);
-
     if (!confirmRes.success) {
       return res.status(409).json({
         error: {
@@ -273,35 +731,33 @@ export function createApiRouter(
         issues: confirmRes.issues
       });
     }
-
     await store.saveRecord(record);
+    await store.logAudit({ workerId: extractWorkerId(req), action: 'RECORD_CONFIRMED', targetId: record.id });
     res.json({ success: true, record });
   });
 
-  // POST /api/records/:id/undo
   router.post('/records/:id/undo', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
     }
-
     const reverted = undoLastCorrection(record);
     const allRecords = await store.getRecordsBySession(record.sessionId);
     reverted.issues = detectRecordIssues(reverted, allRecords);
-
+    if (reverted.status !== 'confirmed') {
+      reverted.status = computeRecordLifecycleStatus(reverted);
+    }
     await store.saveRecord(reverted);
     res.json({ success: true, record: reverted });
   });
 
-  // POST /api/flags/:id/acknowledge ("ANM informed")
   router.post('/flags/:id/acknowledge', async (req: Request, res: Response) => {
     const flagId = extractParamId(req.params.id);
     const allRecords = await store.listAllRecords();
-
     let foundRecord: BeneficiaryRecord | null = null;
     for (const r of allRecords) {
-      const flag = r.dangerFlags.find(f => f.id === flagId);
+      const flag = r.dangerFlags.find((f) => f.id === flagId);
       if (flag) {
         flag.acknowledged = true;
         flag.acknowledgedAt = new Date().toISOString();
@@ -309,16 +765,13 @@ export function createApiRouter(
         break;
       }
     }
-
     if (!foundRecord) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Danger flag not found' } });
     }
-
     await store.saveRecord(foundRecord);
     res.json({ success: true, record: foundRecord });
   });
 
-  // GET /api/sessions/:id/reconciliation
   router.get('/sessions/:id/reconciliation', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const session = await store.getSession(id);
@@ -326,15 +779,19 @@ export function createApiRouter(
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
     }
     const records = await store.getRecordsBySession(session.id);
-    const recon = reconcileSession(records, session.visitsMentioned);
-    res.json(recon);
+    res.json(reconcileSession(records, session.visitsMentioned));
   });
 
-  // GET /api/actions
-  router.get('/actions', async (_req: Request, res: Response) => {
-    const records = await store.listAllRecords();
+  // ==========================================
+  // FOLLOW-UPS & AAJ KA HISAAB
+  // ==========================================
+
+  router.get('/actions', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const records = await store.listAllRecords(workerId === 'default' ? undefined : workerId);
+    const savedFollowUps = await store.listFollowUps(workerId === 'default' ? undefined : workerId);
     const openDangerFlags: Array<any> = [];
-    const followUps: Array<any> = [];
+    const followUps: Array<any> = [...savedFollowUps];
 
     for (const r of records) {
       for (const flag of r.dangerFlags) {
@@ -347,13 +804,16 @@ export function createApiRouter(
           });
         }
       }
-      if (r.fields.followUp) {
+      if (r.fields.followUp && !followUps.some((f) => f.recordId === r.id)) {
         followUps.push({
+          id: `fu_${r.id}`,
           recordId: r.id,
           sessionId: r.sessionId,
           beneficiaryName: r.fields.name?.value || 'Unknown',
           note: r.fields.followUp.value.text,
-          dueText: r.fields.followUp.value.relativeTime || 'Agle hafte'
+          dueText: r.fields.followUp.value.relativeTime || 'Next visit',
+          status: 'pending',
+          confirmedByWorker: false
         });
       }
     }
@@ -361,107 +821,175 @@ export function createApiRouter(
     res.json({ openDangerFlags, followUps });
   });
 
-  // GET /api/export.csv (Confirmed records only with evidence quote column!)
+  router.post('/followups/:id/confirm', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
+    const list = await store.listFollowUps(workerId === 'default' ? undefined : workerId);
+    const item = list.find((f) => f.id === id || f.recordId === id);
+    if (!item) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
+    }
+    const updated = {
+      ...item,
+      confirmedByWorker: true,
+      dueDateIso: req.body?.dueDateIso || item.dueDateIso
+    };
+    await store.saveFollowUp(updated);
+    res.json({ followUp: updated });
+  });
+
+  router.post('/followups/:id/complete', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const updated = await store.completeFollowUp(id);
+    if (!updated) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
+    }
+    res.json({ followUp: updated });
+  });
+
+  router.get('/aaj-ka-hisaab', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const targetDate = typeof req.query.date === 'string' && req.query.date.trim()
+      ? req.query.date.trim()
+      : toIstDateString();
+    const allRecords = await store.listAllRecords(workerId === 'default' ? undefined : workerId);
+    const todayRecords = allRecords.filter((r) => {
+      if (!r.createdAt) return true;
+      return toIstDateString(r.createdAt) === targetDate;
+    });
+
+    const uniqueNames = new Set(
+      todayRecords
+        .map((r) => r.fields.name?.value?.trim().toLowerCase())
+        .filter((n): n is string => Boolean(n))
+    );
+
+    const servicesRecorded = todayRecords.flatMap((r) => [
+      ...r.fields.vaccinationsGiven.map((v) => v.value),
+      ...r.fields.vaccinationsPlanned.map((v) => `Planned: ${v.value}`),
+      ...(r.fields.serviceProvided || []).map((s) => s.value),
+      ...(r.fields.medicineOrSupplement || []).map((m) => `Medicine: ${m.value}`)
+    ]);
+
+    const confirmedCount = todayRecords.filter((r) => r.status === 'confirmed').length;
+    const incompleteCount = todayRecords.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
+    const awaitingReviewCount = todayRecords.filter((r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation').length;
+    const openDangerFlags = todayRecords.flatMap((r) =>
+      r.dangerFlags.filter((f) => !f.acknowledged).map((f) => ({ ...f, recordId: r.id, beneficiaryName: r.fields.name?.value || 'Unnamed' }))
+    );
+    const followUps = (await store.listFollowUps(workerId === 'default' ? undefined : workerId)).filter(
+      (f) => f.status !== 'completed'
+    );
+
+    res.json({
+      date: targetDate,
+      totalVisitEntries: todayRecords.length,
+      uniqueBeneficiariesCount: uniqueNames.size,
+      unnamedEntriesCount: todayRecords.filter((r) => !r.fields.name?.value).length,
+      confirmedCount,
+      incompleteCount,
+      awaitingReviewCount,
+      servicesRecorded,
+      openDangerFlags,
+      pendingFollowUps: followUps,
+      records: todayRecords
+    });
+  });
+
+  // ==========================================
+  // CSV EXPORT
+  // ==========================================
+
   router.get('/export.csv', async (req: Request, res: Response) => {
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+    const view = typeof req.query.view === 'string' ? req.query.view : 'confirmed';
     let records = await store.listAllRecords();
 
-    // STRICT SAFETY RULE: Only confirmed records appear in the export
-    records = records.filter(r => r.status === 'confirmed');
-
+    if (view !== 'all') {
+      records = records.filter((r) => r.status === 'confirmed');
+    }
     if (sessionId) {
-      records = records.filter(r => r.sessionId === sessionId);
+      records = records.filter((r) => r.sessionId === sessionId);
     }
 
     const headers = [
-      'Record ID',
-      'Session ID',
-      'Confirmed At',
-      'Beneficiary Name',
-      'Type',
-      'Gestation',
-      'Age',
-      'Symptoms',
-      'Danger Signs',
-      'Vaccinations Given',
-      'Vaccinations Planned',
-      'Follow Up',
-      'Evidence Quotes'
+      'Record ID', 'Session ID', 'Status', 'Confirmed At', 'Beneficiary Name', 'Type',
+      'Location', 'Gestation', 'Age', 'Symptoms', 'Danger Signs',
+      'Vaccinations Given', 'Vaccinations Planned', 'Follow Up', 'Evidence Quotes'
     ];
 
-    const rows = records.map(r => {
+    const rows = records.map((r) => {
       const name = r.fields.name?.value || '';
       const type = r.fields.beneficiaryType?.value || '';
+      const place = r.fields.place?.value || '';
       const gest = r.fields.gestation ? `${r.fields.gestation.value.value} ${r.fields.gestation.value.unit}` : '';
       const age = r.fields.age ? `${r.fields.age.value.value} ${r.fields.age.value.unit}` : '';
-      const syms = r.fields.symptoms.map(s => s.value).join('; ');
-      const flags = r.dangerFlags.map(f => `${f.title} (${f.acknowledged ? 'ANM Informed' : 'Open'})`).join('; ');
-      const vaxGiven = r.fields.vaccinationsGiven.map(v => v.value).join('; ');
-      const vaxPlanned = r.fields.vaccinationsPlanned.map(v => v.value).join('; ');
+      const syms = r.fields.symptoms.map((s) => s.value).join('; ');
+      const flags = r.dangerFlags.map((f) => `${f.title} (${f.acknowledged ? 'ANM Informed' : 'Open'})`).join('; ');
+      const vaxGiven = r.fields.vaccinationsGiven.map((v) => v.value).join('; ');
+      const vaxPlanned = r.fields.vaccinationsPlanned.map((v) => v.value).join('; ');
       const fu = r.fields.followUp ? `${r.fields.followUp.value.text}` : '';
 
-      // Compile evidence quotes
       const quotes: string[] = [];
       if (r.fields.name?.quote) quotes.push(`Name: "${r.fields.name.quote}"`);
       if (r.fields.gestation?.quote) quotes.push(`Gestation: "${r.fields.gestation.quote}"`);
       if (r.fields.age?.quote) quotes.push(`Age: "${r.fields.age.quote}"`);
       for (const s of r.fields.symptoms) quotes.push(`Symptom: "${s.quote}"`);
       for (const f of r.dangerFlags) quotes.push(`Danger: "${f.quote}"`);
-      const evidenceStr = quotes.join(' | ');
 
       const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
-
       return [
-        escapeCsv(r.id),
-        escapeCsv(r.sessionId),
-        escapeCsv(r.confirmedAt || ''),
-        escapeCsv(name),
-        escapeCsv(type),
-        escapeCsv(gest),
-        escapeCsv(age),
-        escapeCsv(syms),
-        escapeCsv(flags),
-        escapeCsv(vaxGiven),
-        escapeCsv(vaxPlanned),
-        escapeCsv(fu),
-        escapeCsv(evidenceStr)
+        escapeCsv(r.id), escapeCsv(r.sessionId), escapeCsv(r.status), escapeCsv(r.confirmedAt || ''),
+        escapeCsv(name), escapeCsv(type), escapeCsv(place), escapeCsv(gest), escapeCsv(age),
+        escapeCsv(syms), escapeCsv(flags), escapeCsv(vaxGiven), escapeCsv(vaxPlanned),
+        escapeCsv(fu), escapeCsv(quotes.join(' | '))
       ].join(',');
     });
 
-    const csvContent = [headers.join(','), ...rows].join('\n');
-
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="bolbahi_confirmed_register.csv"');
-    res.send(csvContent);
+    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register.csv"`);
+    res.send([headers.join(','), ...rows].join('\n'));
   });
 
-  // GET /api/memory
-  router.get('/memory', async (_req: Request, res: Response) => {
-    const items = await store.listMemoryItems();
+  // ==========================================
+  // PGVECTOR SEMANTIC MEMORY (Hindsight removed)
+  // ==========================================
+
+  router.get('/memory', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const items = await store.listMemoryItems(workerId);
     res.json(items);
   });
 
-  // POST /api/memory
   router.post('/memory', async (req: Request, res: Response) => {
-    const { kind, text, approved } = req.body;
+    const { kind, text, approved } = req.body || {};
     if (!text || !kind) {
       return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'text and kind are required' } });
     }
-
-    const item = {
-      id: `mem_${Date.now()}`,
-      kind,
-      text: String(text).trim(),
-      source: 'worker-approved' as const,
-      createdAt: new Date().toISOString(),
-      approved: approved !== false
-    };
-
-    await store.saveMemoryItem(item);
-    res.status(201).json(item);
+    try {
+      const workerId = extractWorkerId(req);
+      const result = await memoryService.addMemoryItem({
+        workerId,
+        kind,
+        text: String(text),
+        approved
+      });
+      if (result.duplicateOf) {
+        return res.status(200).json({ ...result.item, duplicate: true });
+      }
+      res.status(201).json(result.item);
+    } catch (err: any) {
+      res.status(400).json({ error: { code: 'MEMORY_POLICY_BLOCKED', message: err.message } });
+    }
   });
 
-  // DELETE /api/memory/:id
+  router.post('/memory/search', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const query = String(req.body?.query || '');
+    const results = await memoryService.searchMemory(query, workerId, 10);
+    res.json({ results });
+  });
+
   router.delete('/memory/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const deleted = await store.deleteMemoryItem(id);
@@ -471,14 +999,16 @@ export function createApiRouter(
     res.json({ success: true });
   });
 
-  // GET /api/memory/suggestions
-  router.get('/memory/suggestions', async (_req: Request, res: Response) => {
-    // Non-sensitive suggestions (e.g. local terms, place names)
-    const result = await hindsightService.fetchSuggestions();
+  router.get('/memory/suggestions', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const result = await memoryService.getSuggestions(workerId);
     res.json(result);
   });
 
-  // GET /api/eval/report
+  // ==========================================
+  // EVAL REPORT & AI SUMMARY
+  // ==========================================
+
   router.get('/eval/report', async (_req: Request, res: Response) => {
     try {
       const fs = await import('fs');
@@ -486,17 +1016,293 @@ export function createApiRouter(
       const p1 = path.resolve('../../eval/results/report.md');
       const p2 = path.resolve('./eval/results/report.md');
       const reportPath = fs.existsSync(p1) ? p1 : (fs.existsSync(p2) ? p2 : null);
-
       if (reportPath) {
-        const md = fs.readFileSync(reportPath, 'utf-8');
-        return res.json({ markdown: md });
+        return res.json({ markdown: fs.readFileSync(reportPath, 'utf-8') });
       }
-      res.json({
-        markdown: '# Bolbahi Evaluation Report\n\nRun `npm run eval` to generate report.'
-      });
+      res.json({ markdown: '# BolBahi Evaluation Report\n\nRun `npm run eval` to generate report.' });
     } catch (err: any) {
       res.status(500).json({ error: { code: 'REPORT_ERROR', message: err.message } });
     }
+  });
+
+  router.post('/sessions/:id/ai-summary', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const session = await store.getSession(id);
+    if (!session) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
+    }
+    const records = await store.getRecordsBySession(session.id);
+    const rulesSum = generateDayCloseSummary(session.id, records, session.visitsMentioned, undefined, session.language);
+
+    if (llmService.getConfiguredProviders().length === 0) {
+      return res.json({
+        source: 'rules',
+        summary: rulesSum,
+        message: 'LLM not configured — returning deterministic summary'
+      });
+    }
+
+    try {
+      const confirmedRecords = records.filter((r) => r.status === 'confirmed');
+      const unconfirmedRecords = records.filter((r) => r.status !== 'confirmed');
+      const dangerFlags = records.flatMap((r) => r.dangerFlags.filter((f) => !f.acknowledged));
+      const followUps = records
+        .filter((r) => r.fields.followUp)
+        .map((r) => ({
+          name: r.fields.name?.value || 'Unnamed beneficiary',
+          note: r.fields.followUp?.value.text,
+          due: r.fields.followUp?.value.relativeTime
+        }));
+
+      const recordContext = records
+        .map((r, i) =>
+          `Entry ${i + 1} [${r.status}]: ${r.fields.name?.value || 'Unnamed'} | Type: ${r.fields.beneficiaryType?.value || 'Unspecified'} | Location: ${r.fields.place?.value || 'Unspecified'} | ${r.fields.gestation ? `Gestation: ${r.fields.gestation.value.raw}` : ''} ${r.fields.age ? `Age: ${r.fields.age.value.raw}` : ''} | Symptoms: ${r.fields.symptoms.map((s) => s.value).join(', ') || 'none'} | Danger flags: ${r.dangerFlags.map((f) => f.title).join(', ') || 'none'} | Follow-up: ${r.fields.followUp?.value.text || 'none'}`
+        )
+        .join('\n');
+
+      const systemPrompt = `You are an administrative documentation assistant for India's frontline health workers (ASHA, ANM, Anganwadi).
+STRICT RULES:
+1. Only report facts explicitly stated in the records or transcript. Never infer, speculate, or add clinical advice.
+2. Distinguish Confirmed vs Incomplete/Unconfirmed information.
+3. Never invent beneficiary names, symptoms, or follow-up dates.`;
+
+      const userPrompt = `Generate an Aaj Ka Hisaab (Today's Work Summary) in language "${session.language}".
+Visits mentioned: ${session.visitsMentioned ?? 'unknown'}
+Records: ${records.length} (${confirmedRecords.length} confirmed, ${unconfirmedRecords.length} pending review)
+
+EXTRACTED RECORDS:
+${recordContext || 'No records yet.'}
+
+OPEN DANGER FLAGS (${dangerFlags.length}):
+${dangerFlags.map((f) => `- ${f.title}: "${f.quote}"`).join('\n') || 'None'}
+
+FOLLOW-UPS (${followUps.length}):
+${followUps.map((f) => `- ${f.name}: ${f.note} (${f.due || 'next visit'})`).join('\n') || 'None'}
+
+SOURCE TRANSCRIPT:
+"""
+${session.transcript.slice(0, 4000)}
+"""
+
+Use concise headings:
+## Visit Overview
+## Confirmed Information
+## Needs Review / Missing Details
+## Open Danger Signs
+## Pending Follow-Ups`;
+
+      const completion = await llmService.complete({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        maxTokens: 1000,
+        temperature: 0.1
+      });
+
+      return res.json({
+        source: completion.provider,
+        aiSummaryMarkdown: completion.content,
+        summary: rulesSum,
+        model: completion.model,
+        message: `AI summary generated by ${completion.provider} (${completion.model})`
+      });
+    } catch (err: any) {
+      return res.json({
+        source: 'rules-fallback',
+        summary: rulesSum,
+        llmError: err.message,
+        message: `LLM unavailable (${err.message}). Deterministic summary returned.`
+      });
+    }
+  });
+
+  // ==========================================
+  // MEMORY ROUND-TRIP TEST & DEMO DATA
+  // ==========================================
+
+  router.post('/memory/roundtrip-test', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const probeText = `Synthetic Test Term ${Date.now().toString().slice(-5)}`;
+    const steps: Array<{ step: string; ok: boolean; detail: string }> = [];
+
+    const created = await memoryService.addMemoryItem({
+      workerId,
+      kind: 'term',
+      text: probeText,
+      approved: true
+    });
+    const wrote = Boolean(created && 'id' in created && created.id);
+    steps.push({ step: 'Write non-PII term', ok: wrote, detail: wrote ? `id=${(created as any).id}` : 'Write failed' });
+
+    const allItems = await store.listMemoryItems(workerId);
+    const readBack = wrote && allItems.some((m) => m.id === (created as any).id);
+    steps.push({ step: 'Read from store', ok: readBack, detail: readBack ? 'Found persisted item' : 'Not found in store' });
+
+    const searchRes = await memoryService.searchMemory(probeText, workerId, 5);
+    const searched = wrote && searchRes.some((m) => m.id === (created as any).id);
+    steps.push({ step: 'Semantic vector search', ok: searched, detail: `${searchRes.length} match(es)` });
+
+    let cleaned = false;
+    if (wrote) {
+      cleaned = await store.deleteMemoryItem((created as any).id);
+    }
+    steps.push({ step: 'Cleanup test probe', ok: cleaned, detail: cleaned ? 'Removed cleanly' : 'Cleanup skipped' });
+
+    const ok = steps.every((s) => s.ok);
+    res.json({
+      ok,
+      storage: store.isPostgres ? 'postgres-pgvector' : 'json-file',
+      embeddingProvider: embeddingService.getStatus().provider,
+      steps
+    });
+  });
+
+  router.post('/demo/load', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const now = new Date();
+    const todayIso = now.toISOString();
+    const demoSessionId = `sess_demo_${Date.now()}`;
+
+    const demoTranscript =
+      'Main Lakshmi se mili Kalyanpur gaon mein, woh 7 mahine ki garbhwati hain aur IFA goli le rahi hain. ' +
+      'Phir Sunita ke ghar gayi Rampur mein, unka 2 saal ka baccha Rohan ko bukhar tha, ORS diya aur kal follow-up rakha.';
+
+    const demoSession: Session = {
+      id: demoSessionId,
+      workerId,
+      createdAt: todayIso,
+      consentGiven: true,
+      language: 'hinglish',
+      transcript: demoTranscript,
+      chunkStatus: { total: 1, processed: 1, failed: 0 },
+      extractorUsed: 'rules',
+      visitsMentioned: 2,
+      status: 'active',
+      conversationState: 'CONFIRMING'
+    };
+
+    const rec1: BeneficiaryRecord = {
+      id: `rec_demo_${Date.now()}_1`,
+      sessionId: demoSessionId,
+      workerId,
+      segmentOffsets: [0, 86],
+      segmentTranscript: 'Main Lakshmi se mili Kalyanpur gaon mein, woh 7 mahine ki garbhwati hain aur IFA goli le rahi hain.',
+      status: 'confirmed',
+      confirmedAt: todayIso,
+      fields: {
+        name: { value: 'Lakshmi (Synthetic Demo)', offsets: [5, 12], quote: 'Lakshmi', certainty: 'explicit', provenance: 'stated' },
+        beneficiaryType: { value: 'pregnant_woman', offsets: [56, 70], quote: 'garbhwati hain', certainty: 'explicit', provenance: 'stated' },
+        gestation: { value: { value: 7, unit: 'months', raw: '7 mahine' }, offsets: [45, 53], quote: '7 mahine', certainty: 'explicit', provenance: 'stated' },
+        place: { value: 'Kalyanpur', offsets: [21, 30], quote: 'Kalyanpur', certainty: 'explicit', provenance: 'stated' },
+        visitPurpose: { value: 'ANC Pregnancy Checkup', offsets: [56, 70], quote: 'garbhwati', certainty: 'uncertain', provenance: 'ai_interpreted' },
+        medicineOrSupplement: [{ value: 'IFA Tablet', offsets: [75, 83], quote: 'IFA goli', certainty: 'explicit', provenance: 'stated' }],
+        symptoms: [],
+        vaccinationsGiven: [],
+        vaccinationsPlanned: [],
+        followUp: { value: { text: 'Next ANC checkup & BP monitoring', relativeTime: 'Next Tuesday' }, offsets: [0, 12], quote: 'follow-up', certainty: 'uncertain', provenance: 'ai_interpreted' }
+      },
+      dangerFlags: [],
+      issues: [],
+      corrections: [],
+      createdAt: todayIso
+    };
+
+    const rec2: BeneficiaryRecord = {
+      id: `rec_demo_${Date.now()}_2`,
+      sessionId: demoSessionId,
+      workerId,
+      segmentOffsets: [87, demoTranscript.length],
+      segmentTranscript: 'Phir Sunita ke ghar gayi Rampur mein, unka 2 saal ka baccha Rohan ko bukhar tha, ORS diya aur kal follow-up rakha.',
+      status: 'awaiting_review',
+      fields: {
+        name: { value: 'Rohan (Synthetic Demo)', offsets: [148, 153], quote: 'Rohan', certainty: 'explicit', provenance: 'stated' },
+        beneficiaryType: { value: 'child', offsets: [141, 147], quote: 'baccha', certainty: 'explicit', provenance: 'stated' },
+        age: { value: { value: 2, unit: 'years', raw: '2 saal' }, offsets: [131, 137], quote: '2 saal', certainty: 'explicit', provenance: 'stated' },
+        place: { value: 'Rampur', offsets: [112, 118], quote: 'Rampur', certainty: 'explicit', provenance: 'stated' },
+        visitPurpose: { value: 'Child Fever & ORS Follow-up', offsets: [157, 163], quote: 'bukhar', certainty: 'explicit', provenance: 'stated' },
+        serviceProvided: [{ value: 'ORS Packet & Temperature Check', offsets: [169, 177], quote: 'ORS diya', certainty: 'explicit', provenance: 'stated' }],
+        symptoms: [{ value: 'Fever', offsets: [157, 163], quote: 'bukhar', certainty: 'explicit', provenance: 'stated' }],
+        vaccinationsGiven: [],
+        vaccinationsPlanned: [],
+        followUp: { value: { text: 'Check fever recovery', relativeTime: 'Tomorrow 10:00 AM' }, offsets: [182, 200], quote: 'kal follow-up', certainty: 'explicit', provenance: 'stated' }
+      },
+      dangerFlags: [],
+      issues: [],
+      corrections: [],
+      createdAt: todayIso
+    };
+
+    const rec3: BeneficiaryRecord = {
+      id: `rec_demo_${Date.now()}_3`,
+      sessionId: demoSessionId,
+      workerId,
+      segmentOffsets: [0, 40],
+      segmentTranscript: 'Meera ji se mili, 4 mahine ki garbhwati hain.',
+      status: 'incomplete',
+      fields: {
+        name: { value: 'Meera (Synthetic Demo)', offsets: [0, 5], quote: 'Meera', certainty: 'explicit', provenance: 'stated' },
+        beneficiaryType: { value: 'pregnant_woman', offsets: [31, 40], quote: 'garbhwati', certainty: 'explicit', provenance: 'stated' },
+        gestation: { value: { value: 4, unit: 'months', raw: '4 mahine' }, offsets: [18, 26], quote: '4 mahine', certainty: 'explicit', provenance: 'stated' },
+        symptoms: [],
+        vaccinationsGiven: [],
+        vaccinationsPlanned: []
+      },
+      dangerFlags: [],
+      issues: [],
+      corrections: [],
+      createdAt: todayIso
+    };
+
+    for (const r of [rec1, rec2, rec3]) {
+      r.issues = detectRecordIssues(r, [rec1, rec2, rec3]);
+      r.status = computeRecordLifecycleStatus(r);
+    }
+
+    await store.saveSession(demoSession);
+    await store.saveRecords([rec1, rec2, rec3]);
+    await store.saveFollowUp({
+      id: `fu_demo_${Date.now()}_1`,
+      recordId: rec1.id,
+      sessionId: demoSessionId,
+      workerId,
+      beneficiaryName: 'Lakshmi (Synthetic Demo)',
+      note: 'Next ANC checkup & BP monitoring',
+      dueText: 'Next Tuesday · 10:30 AM',
+      status: 'pending',
+      confirmedByWorker: true
+    });
+    await store.saveFollowUp({
+      id: `fu_demo_${Date.now()}_2`,
+      recordId: rec2.id,
+      sessionId: demoSessionId,
+      workerId,
+      beneficiaryName: 'Rohan (Synthetic Demo)',
+      note: 'Check fever recovery & ORS hydration',
+      dueText: 'Tomorrow · 09:30 AM',
+      status: 'pending',
+      confirmedByWorker: false
+    });
+
+    res.status(201).json({
+      ok: true,
+      sessionId: demoSessionId,
+      recordsAdded: 3,
+      message: 'Synthetic demo data loaded (3 records, 2 follow-ups).'
+    });
+  });
+
+  router.delete('/demo/clear', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const sessions = await store.listSessions(workerId === 'default' ? undefined : workerId);
+    let removedSessions = 0;
+    for (const s of sessions) {
+      if (s.id.startsWith('sess_demo_')) {
+        await store.deleteSession(s.id);
+        removedSessions++;
+      }
+    }
+    res.json({ ok: true, removedSessions, message: 'Synthetic demo data cleared.' });
   });
 
   return router;

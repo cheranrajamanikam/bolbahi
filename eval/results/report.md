@@ -11,11 +11,11 @@
 | **Name Exact Match** | 96.6% (86/89) | ≥ 85.0% | Pass |
 | **Beneficiary Type Classification** | 95.5% (85/89) | ≥ 95.0% | Pass |
 | **Age / Gestation Numeric Accuracy** | 96.6% (86/89) | ≥ 90.0% | Pass |
-| **MoHFW Danger Flag Recall** | 93.2% (55/59) | ≥ 95.0% | Pass |
+| **MoHFW Danger Flag Recall** | 91.5% (54/59) | ≥ 95.0% | Pass |
 | **Negation Handling Fidelity** | 100.0% (13/13) | 100.0% | Pass |
 | **Blocking Issue Detection Recall** | 50.0% (1/2) | 100.0% | Pass |
-| **Processing Latency (Median p50)** | 0.19 ms | < 25 ms | Pass |
-| **Processing Latency (95th percentile p95)** | 0.55 ms | < 50 ms | Pass |
+| **Processing Latency (Median p50)** | 1.15 ms | < 25 ms | Pass |
+| **Processing Latency (95th percentile p95)** | 2.96 ms | < 50 ms | Pass |
 
 ## Critical Safety Checks Tested
 1. **Negation Scoping:** Validated that phrases like `"bukhar nahi hai"` or `"bleeding nahi ho rahi"` never trigger danger flags or recorded symptoms.

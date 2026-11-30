@@ -4,7 +4,57 @@
  * Issues are categorized as 'blocking' (prevents confirmation) or 'warning'.
  */
 
-import { BeneficiaryRecord, RecordIssue } from './types.js';
+import { BeneficiaryRecord, RecordIssue, RecordStatus } from './types.js';
+
+/**
+ * Compute lifecycle status for a record without overwriting 'confirmed'.
+ */
+export function computeRecordLifecycleStatus(record: BeneficiaryRecord): RecordStatus {
+  if (record.status === 'confirmed') return 'confirmed';
+  const blocking = record.issues.some(i => i.severity === 'blocking');
+  const warnings = record.issues.some(i => i.severity === 'warning');
+  const hasAnyField = Boolean(
+    record.fields.name ||
+    record.fields.beneficiaryType ||
+    record.fields.age ||
+    record.fields.gestation ||
+    record.fields.symptoms.length > 0 ||
+    record.fields.followUp ||
+    record.fields.place
+  );
+  if (!hasAnyField) return 'captured';
+  if (blocking) return 'incomplete';
+  if (warnings || record.dangerFlags.some(f => !f.acknowledged)) return 'awaiting_review';
+  return 'ready_for_confirmation';
+}
+
+/**
+ * Plain-language missing/issue prompt for ASHA/ANM/Anganwadi workers.
+ */
+export function formatFriendlyIssue(issue: RecordIssue): string {
+  switch (issue.code) {
+    case 'MISSING_NAME':
+      return 'Beneficiary name has not been added yet.';
+    case 'PRONOUN_ONLY':
+      return 'A pronoun was used instead of the beneficiary’s name. Please add their name.';
+    case 'MISSING_TYPE':
+      return 'Please select whether this visit was for a pregnant woman, newborn, or child.';
+    case 'MISSING_AGE_OR_GESTATION':
+      return issue.field === 'gestation'
+        ? 'Pregnancy month or week has not been added yet.'
+        : 'Age has not been added yet.';
+    case 'MISSING_LOCATION':
+      return 'Village name is missing. Would you like to add it now?';
+    case 'IMPLAUSIBLE_GESTATION':
+      return 'The pregnancy duration looks unusually high. Please double-check the months or weeks.';
+    case 'IMPLAUSIBLE_AGE':
+      return 'The age is over 28 days — please check if this should be recorded as a child.';
+    case 'SIMILAR_NAME':
+      return issue.message;
+    default:
+      return issue.message;
+  }
+}
 
 export function detectRecordIssues(
   record: BeneficiaryRecord,
@@ -115,6 +165,17 @@ export function detectRecordIssues(
         }
       }
     }
+  }
+
+  // 5. Location / village check (non-blocking warning so partial saves & standard confirmation still work,
+  // while clearly prompting the worker in Review)
+  if (!record.fields.place || !record.fields.place.value.trim()) {
+    issues.push({
+      code: 'MISSING_LOCATION',
+      severity: 'warning',
+      field: 'place',
+      message: 'Village name is missing. Would you like to add it now?'
+    });
   }
 
   return issues;

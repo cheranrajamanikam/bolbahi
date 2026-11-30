@@ -5,45 +5,61 @@ import path from 'path';
 import fs from 'fs';
 import { IDataStore } from './storage.js';
 import { STTProvider } from './stt-service.js';
-import { HindsightService } from './hindsight-service.js';
+import { SarvamTTSService } from './tts-service.js';
+import { LLMService } from './llm-service.js';
+import { EmbeddingService } from './embedding-service.js';
+import { MemoryService } from './memory-service.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
-import { createApiRouter } from './routes/api.js';
+import { createApiRouter, ApiServices } from './routes/api.js';
 
 export function createApp(
   store: IDataStore,
   sttProvider: STTProvider,
-  hindsightService: HindsightService = new HindsightService()
+  services?: Partial<ApiServices>
 ): Express {
   const app = express();
 
-  // 1. Security headers via Helmet
   app.use(helmet({
-    contentSecurityPolicy: false // Allow inline scripts/styles for web client preview
+    contentSecurityPolicy: false
   }));
 
-  // 2. CORS
   app.use(cors());
 
-  // 3. Rate limiting (200 requests/min)
-  app.use(createRateLimiter(200, 60000));
+  const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10);
+  const maxReq = parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '200', 10);
+  app.use(createRateLimiter(maxReq, windowMs));
 
-  // 4. Body parsers with size limit
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.raw({ type: 'audio/*', limit: '10mb' }));
+  const maxBodyMb = process.env.MAX_REQUEST_BODY_MB || '10';
+  app.use(express.json({ limit: `${maxBodyMb}mb` }));
+  app.use(express.raw({ type: 'audio/*', limit: `${process.env.MAX_AUDIO_SIZE_MB || '10'}mb` }));
 
-  // 5. Bolbahi access code authentication
   const accessCode = process.env.BOLBAHI_ACCESS_CODE;
-  if (!accessCode) {
-    console.warn('⚠️ WARNING: BOLBAHI_ACCESS_CODE is not set in environment. Access code check is bypassed.');
+  if (!accessCode || accessCode === 'CHANGE_THIS_TO_A_STRONG_SECRET') {
+    console.warn('⚠️ WARNING: BOLBAHI_ACCESS_CODE is missing or default placeholder.');
   }
   app.use(createAuthMiddleware(accessCode));
 
-  // 6. Mount API Router
-  const apiRouter = createApiRouter(store, sttProvider, hindsightService);
+  const embeddingService = services?.embeddingService || new EmbeddingService();
+  const apiServices: ApiServices = {
+    ttsService: services?.ttsService || new SarvamTTSService(process.env.SARVAM_API_KEY),
+    llmService: services?.llmService || new LLMService(),
+    embeddingService,
+    memoryService: services?.memoryService || new MemoryService(store, embeddingService)
+  };
+
+  const apiRouter = createApiRouter(store, sttProvider, apiServices);
   app.use('/api', apiRouter);
 
-  // 7. Serve built web frontend if available
+  // Ensure unmatched /api routes always return JSON (never empty or HTML)
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).setHeader('Content-Type', 'application/json').json({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: 'API route not found' },
+      mode: 'error'
+    });
+  });
+
   const webDistPath = path.resolve('../web/dist');
   const webDistLocal = path.resolve('./packages/web/dist');
   const staticPath = fs.existsSync(webDistPath) ? webDistPath : (fs.existsSync(webDistLocal) ? webDistLocal : null);
@@ -58,15 +74,20 @@ export function createApp(
     });
   }
 
-  // 8. Safe error handling middleware (NEVER logs transcripts or PII)
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('Server error code:', err.code || 'UNKNOWN_ERROR', 'message:', err.message);
-    res.status(err.status || 500).json({
-      error: {
-        code: err.code || 'INTERNAL_SERVER_ERROR',
-        message: 'An unexpected error occurred. No patient data or transcripts were stored or logged.'
-      }
-    });
+    console.error('Server error code:', err.code || 'UNKNOWN_ERROR');
+    if (res.headersSent) return;
+    res
+      .status(err.status || 500)
+      .setHeader('Content-Type', 'application/json')
+      .json({
+        ok: false,
+        error: {
+          code: err.code || 'INTERNAL_SERVER_ERROR',
+          message: err.message || 'An unexpected error occurred. No patient data or transcripts were logged.'
+        },
+        mode: 'error'
+      });
   });
 
   return app;

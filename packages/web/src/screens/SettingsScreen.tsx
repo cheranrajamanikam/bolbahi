@@ -1,0 +1,201 @@
+import React, { useState } from 'react';
+import { Language } from '../i18n';
+import {
+  clearDemoData,
+  deleteAllData,
+  getAccessCode,
+  loadDemoData,
+  setAccessCode
+} from '../api';
+import { WorkerProfile } from '@bolbahi/core';
+import {
+  Database,
+  Trash2,
+  Key,
+  Sparkles,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  UserCheck
+} from 'lucide-react';
+
+interface SettingsScreenProps {
+  lang: Language;
+  worker: WorkerProfile | null;
+  onDataChanged: () => void;
+  onOpenAuthModal: () => void;
+}
+
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  worker,
+  onDataChanged,
+  onOpenAuthModal
+}) => {
+  const [accessCodeInput, setAccessCodeInput] = useState(getAccessCode());
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const handleLoadDemo = async () => {
+    setBusy('load');
+    setStatusMsg(null);
+    try {
+      const res = await loadDemoData();
+      setStatusMsg({ ok: true, text: res.message });
+      onDataChanged();
+    } catch (e: any) {
+      setStatusMsg({ ok: false, text: e.message || 'Failed to load synthetic demo data' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleClearDemo = async () => {
+    setBusy('clear');
+    setStatusMsg(null);
+    try {
+      const res = await clearDemoData();
+      setStatusMsg({ ok: true, text: res.message });
+      onDataChanged();
+    } catch (e: any) {
+      setStatusMsg({ ok: false, text: e.message || 'Failed to clear demo data' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    setBusy('wipe');
+    setStatusMsg(null);
+    try {
+      const ok = await deleteAllData();
+      setStatusMsg({
+        ok,
+        text: ok ? 'All local session and record data deleted.' : 'Could not delete data.'
+      });
+      onDataChanged();
+    } catch (e: any) {
+      setStatusMsg({ ok: false, text: e.message || 'Failed to delete data' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSaveCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccessCode(accessCodeInput.trim());
+    setStatusMsg({ ok: true, text: 'Access code updated for API requests.' });
+  };
+
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div>
+          <h1 style={{ fontSize: '1.65rem', marginBottom: 4 }}>
+            Workspace <span className="editorial-italic">settings</span>
+          </h1>
+          <p className="text-muted" style={{ fontSize: '0.92rem' }}>
+            Manage worker profile, access code, and synthetic demo data for testing &amp; walkthroughs.
+          </p>
+        </div>
+      </div>
+
+      {statusMsg && (
+        <div
+          className="glass-panel"
+          style={{
+            padding: '12px 16px',
+            marginBottom: 18,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            borderColor: statusMsg.ok ? 'var(--color-success-border)' : 'var(--color-danger-border)',
+            color: statusMsg.ok ? 'var(--color-success-text)' : 'var(--color-danger-text)'
+          }}
+        >
+          {statusMsg.ok ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+          <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{statusMsg.text}</span>
+        </div>
+      )}
+
+      <div className="grid-2">
+        {/* Demo Data Panel */}
+        <section className="glass-panel" style={{ padding: 22 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <Sparkles size={20} color="var(--terracotta)" />
+            <h2 style={{ fontSize: '1.15rem' }}>Synthetic Demo Data</h2>
+          </div>
+          <p className="text-muted" style={{ fontSize: '0.88rem', marginBottom: 16 }}>
+            Load clearly-tagged synthetic records (pregnancy visit, child fever visit, two beneficiaries in one session,
+            and pending follow-ups) to test Review, Register, and Aaj Ka Hisaab. Never uses real beneficiary data.
+          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              onClick={handleLoadDemo}
+              disabled={busy !== null}
+              className="btn-primary"
+              style={{ background: 'var(--terracotta-gradient)', border: 'none' }}
+            >
+              {busy === 'load' ? <Loader2 size={16} className="spin" /> : <Database size={16} />}
+              Load synthetic demo data
+            </button>
+            <button
+              onClick={handleClearDemo}
+              disabled={busy !== null}
+              className="btn-secondary"
+            >
+              {busy === 'clear' ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
+              Clear demo data
+            </button>
+          </div>
+        </section>
+
+        {/* Worker Account & Access Code */}
+        <section className="glass-panel" style={{ padding: 22 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <UserCheck size={20} color="var(--terracotta)" />
+            <h2 style={{ fontSize: '1.15rem' }}>Worker Identity &amp; API Access</h2>
+          </div>
+          <p className="text-muted" style={{ fontSize: '0.88rem', marginBottom: 14 }}>
+            {worker
+              ? `Signed in as ${worker.name} (${worker.role})${worker.village ? ` · ${worker.village}` : ''}`
+              : 'Currently using default workspace. Register or sign in to isolate your records.'}
+          </p>
+          <button onClick={onOpenAuthModal} className="btn-secondary" style={{ marginBottom: 18 }}>
+            {worker ? 'Switch / Manage Worker Account' : 'Register / Sign in as Worker'}
+          </button>
+
+          <form onSubmit={handleSaveCode} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Key size={16} color="var(--text-muted)" />
+            <input
+              type="password"
+              value={accessCodeInput}
+              onChange={(e) => setAccessCodeInput(e.target.value)}
+              placeholder="Access code (BOLBAHI_ACCESS_CODE)"
+              aria-label="Access code"
+              style={{ flex: 1, minWidth: 180 }}
+            />
+            <button type="submit" className="btn-secondary">Save Code</button>
+          </form>
+        </section>
+
+        {/* Danger Zone */}
+        <section className="glass-panel" style={{ padding: 22 }}>
+          <h2 style={{ fontSize: '1.1rem', color: 'var(--color-danger)', marginBottom: 8 }}>
+            Reset Local Workspace
+          </h2>
+          <p className="text-muted" style={{ fontSize: '0.88rem', marginBottom: 14 }}>
+            Delete all sessions, extracted records, and follow-ups from the server store.
+          </p>
+          <button
+            onClick={handleDeleteAll}
+            disabled={busy !== null}
+            className="btn-secondary"
+            style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger-border)' }}
+          >
+            <Trash2 size={16} /> Delete all local data
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+};

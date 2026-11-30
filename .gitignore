@@ -8,3 +8,10 @@ data/
 coverage/
 .DS_Store
 Thumbs.db
+.backup_data/
+
+data-test-auth/
+packages/server/data-ag-test/
+packages/server/data-e2e-test/
+packages/server/data-test/
+packages/server/data-v2-test/

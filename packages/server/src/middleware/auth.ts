@@ -3,7 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 export function createAuthMiddleware(expectedCode?: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     // Allow health check and static assets without access code
-    if (req.path === '/api/health' || !req.path.startsWith('/api')) {
+    if (req.path === '/api/health' || req.path === '/api/health/integrations' || !req.path.startsWith('/api')) {
       return next();
     }
 

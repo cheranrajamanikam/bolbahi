@@ -1,7 +1,39 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Language, translations } from '../i18n';
-import { createSession, transcribeChunk } from '../api';
-import { BeneficiaryRecord, DayCloseSummary, Reconciliation, Session } from '@bolbahi/core';
+import {
+  createSession,
+  getAssistantGreeting,
+  sendAssistantTurn,
+  synthesizeSpeech,
+  transcribeChunk
+} from '../api';
+import {
+  AssistantMessage,
+  BeneficiaryRecord,
+  ConversationState,
+  DayCloseSummary,
+  Reconciliation,
+  Session,
+  SupportedLanguage
+} from '@bolbahi/core';
+import {
+  Mic,
+  Square,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+  RotateCcw,
+  Sparkles,
+  Keyboard,
+  ArrowRight,
+  AlertCircle,
+  Loader2,
+  Send,
+  MessageSquare,
+  FileText,
+  RefreshCw
+} from 'lucide-react';
 
 interface SpeakScreenProps {
   lang: Language;
@@ -11,413 +43,852 @@ interface SpeakScreenProps {
     reconciliation: Reconciliation;
     summary: DayCloseSummary;
   }) => void;
+  onRecordsLiveUpdate?: (records: BeneficiaryRecord[], sessionId: string) => void;
 }
 
-export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady }) => {
-  const t = translations[lang];
+type PipelineStage =
+  | 'idle'
+  | 'greeting'
+  | 'listening'
+  | 'transcribed'
+  | 'understanding'
+  | 'preparing'
+  | 'checking'
+  | 'ready'
+  | 'error';
 
-  const [consentGiven, setConsentGiven] = useState(false);
-  const [selectedLanguage, setSelectedLanguage] = useState<'hi' | 'en' | 'hinglish'>('hinglish');
+const STAGE_LABELS: Record<PipelineStage, string> = {
+  idle: 'Ready to listen',
+  greeting: 'Speaking greeting...',
+  listening: 'Listening to your fieldwork...',
+  transcribed: 'Transcription complete',
+  understanding: 'Understanding your conversation...',
+  preparing: 'Preparing records...',
+  checking: 'Checking missing details...',
+  ready: 'Ready for review — opening Review...',
+  error: 'Processing failed — transcript preserved'
+};
+
+const LANG_OPTIONS: { code: SupportedLanguage; label: string; bcp47: string }[] = [
+  { code: 'hi', label: 'हिन्दी (Hindi)', bcp47: 'hi-IN' },
+  { code: 'hinglish', label: 'Hinglish (Code-mix)', bcp47: 'hi-IN' },
+  { code: 'kn', label: 'ಕನ್ನಡ (Kannada)', bcp47: 'kn-IN' },
+  { code: 'ta', label: 'தமிழ் (Tamil)', bcp47: 'ta-IN' },
+  { code: 'te', label: 'తెలుగు (Telugu)', bcp47: 'te-IN' },
+  { code: 'ml', label: 'മലയാളം (Malayalam)', bcp47: 'ml-IN' },
+  { code: 'en', label: 'English (India)', bcp47: 'en-IN' }
+];
+
+export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, onRecordsLiveUpdate }) => {
+  const t = translations[lang] || translations.hi;
+
+  const [consentGiven, setConsentGiven] = useState(true);
+  const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguage>(lang as SupportedLanguage);
+  const [stage, setStage] = useState<PipelineStage>('idle');
   const [isRecording, setIsRecording] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [recordDuration, setRecordDuration] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
   const [transcript, setTranscript] = useState('');
-  const [chunkStatus, setChunkStatus] = useState({ total: 0, processed: 0 });
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [failedTranscript, setFailedTranscript] = useState<string | null>(null);
+  const [sttBadge, setSttBadge] = useState<string>('Ready');
+  const [extractorBadge, setExtractorBadge] = useState<string | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showTypeInput, setShowTypeInput] = useState(false);
+
+  const [activeSessionId, setActiveSessionId] = useState<string | undefined>(undefined);
+  const [conversationState, setConversationState] = useState<ConversationState>('IDLE');
+  const [handsFreeLoop, setHandsFreeLoop] = useState(true);
+  const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [liveRecords, setLiveRecords] = useState<BeneficiaryRecord[]>([]);
   const [typedText, setTypedText] = useState('');
+  const [showFullDebrief, setShowFullDebrief] = useState(false);
 
   const timerRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const speechRecognitionRef = useRef<any>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const transcriptRef = useRef<string>('');
+  const pendingTranscriptionsRef = useRef<Promise<void>[]>([]);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, stage]);
+
+  useEffect(() => {
+    setSelectedLanguage(lang as SupportedLanguage);
+  }, [lang]);
+
+  useEffect(() => {
+    let mounted = true;
+    getAssistantGreeting(selectedLanguage).then((res) => {
+      if (!mounted) return;
+      setMessages([
+        {
+          id: 'greeting_1',
+          role: 'assistant',
+          text: res.greeting,
+          language: selectedLanguage,
+          timestamp: new Date().toISOString()
+        }
+      ]);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [selectedLanguage]);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
       stopMediaTracks();
+      stopAudioPlayback();
     };
   }, []);
 
+  const getBcp47 = (l: SupportedLanguage) => LANG_OPTIONS.find((o) => o.code === l)?.bcp47 || 'hi-IN';
+
   const stopMediaTracks = () => {
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
     if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      audioContextRef.current.close();
+      audioContextRef.current.close().catch(() => {});
     }
   };
 
-  const startRecording = async () => {
+  const stopAudioPlayback = () => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  };
+
+  const speakText = (text: string): Promise<boolean> => {
+    if (isMuted || !text.trim()) return Promise.resolve(false);
+    stopAudioPlayback();
+    setIsSpeaking(true);
+    setTtsNotice(null);
+
+    return new Promise((resolve) => {
+      const bcp47 = getBcp47(selectedLanguage);
+      synthesizeSpeech(text, bcp47, speechRate)
+        .then(async (ttsRes) => {
+          if (ttsRes.provider === 'sarvam' && ttsRes.audioBase64) {
+            const audio = new Audio(`data:${ttsRes.mimeType || 'audio/wav'};base64,${ttsRes.audioBase64}`);
+            audioPlayerRef.current = audio;
+            audio.playbackRate = speechRate;
+            audio.onended = () => { setIsSpeaking(false); resolve(true); };
+            audio.onerror = () => { setIsSpeaking(false); setTtsNotice('Audio playback failed'); resolve(false); };
+            try {
+              await audio.play();
+              setTtsNotice('Sarvam TTS (bulbul)');
+            } catch {
+              setIsSpeaking(false);
+              setTtsNotice('Autoplay blocked — tap Replay to listen');
+              resolve(false);
+            }
+            return;
+          }
+
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = bcp47;
+            utter.rate = speechRate;
+            utter.onend = () => { setIsSpeaking(false); resolve(true); };
+            utter.onerror = () => { setIsSpeaking(false); setTtsNotice('Browser speech playback failed'); resolve(false); };
+            setTtsNotice('Browser SpeechSynthesis (fallback)');
+            window.speechSynthesis.speak(utter);
+          } else {
+            setIsSpeaking(false);
+            setTtsNotice('Voice playback unavailable on this device');
+            resolve(false);
+          }
+        })
+        .catch(() => {
+          setIsSpeaking(false);
+          resolve(false);
+        });
+    });
+  };
+
+  // Speak -> Greeting in selected language -> Start listening
+  const handlePressSpeak = async () => {
     if (!consentGiven) {
       setErrorMsg(t.consentText);
       return;
     }
     setErrorMsg(null);
+    setFailedTranscript(null);
+    setStage('greeting');
+    setConversationState('GREETING');
+
+    const greetingRes = await getAssistantGreeting(selectedLanguage);
+    setConversationState('SPEAKING');
+    await speakText(greetingRes.greeting);
+    setConversationState('LISTENING');
+    await startRecording();
+  };
+
+  const startRecording = async () => {
+    setErrorMsg(null);
     setTranscript('');
+    transcriptRef.current = '';
+    pendingTranscriptionsRef.current = [];
     setRecordDuration(0);
-    setChunkStatus({ total: 0, processed: 0 });
+    setIsPaused(false);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      // 1. Setup Audio Meter
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       audioContextRef.current = audioCtx;
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
-      analyserRef.current = analyser;
-
       const source = audioCtx.createMediaStreamSource(stream);
       source.connect(analyser);
 
       const updateMeter = () => {
-        if (!isRecording && !streamRef.current) return;
+        if (!streamRef.current) return;
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
         analyser.getByteFrequencyData(dataArray);
         let sum = 0;
         for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-        const avg = sum / dataArray.length;
-        setAudioLevel(Math.min(100, Math.round((avg / 128) * 100)));
+        setAudioLevel(Math.min(100, Math.round((sum / dataArray.length / 128) * 100)));
         requestAnimationFrame(updateMeter);
       };
       requestAnimationFrame(updateMeter);
 
-      // 2. Setup Browser Speech Recognition Fallback for live transcript
       const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRecognition) {
         const recognition = new SpeechRecognition();
         recognition.continuous = true;
         recognition.interimResults = true;
-        recognition.lang = selectedLanguage === 'en' ? 'en-IN' : 'hi-IN';
-
+        recognition.lang = getBcp47(selectedLanguage);
         recognition.onresult = (event: any) => {
           let current = '';
           for (let i = 0; i < event.results.length; i++) {
             current += event.results[i][0].transcript + ' ';
           }
-          setTranscript(current.trim());
+          const clean = current.trim();
+          transcriptRef.current = clean;
+          setTranscript(clean);
+          setSttBadge('Live Browser Speech');
         };
         recognition.onerror = () => {};
         recognition.start();
         speechRecognitionRef.current = recognition;
       }
 
-      // 3. MediaRecorder chunking (20-second chunks for Sarvam STT compatibility)
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = async (e) => {
+      recorder.ondataavailable = (e) => {
         if (e.data.size > 0) {
-          setChunkStatus(prev => ({ ...prev, total: prev.total + 1 }));
-          try {
-            const res = await transcribeChunk(e.data, selectedLanguage === 'en' ? 'en-IN' : 'hi-IN');
-            if (res.transcript) {
-              setTranscript(prev => (prev ? `${prev} ${res.transcript}` : res.transcript));
+          const p = (async () => {
+            try {
+              const mode = selectedLanguage === 'hinglish' ? 'codemix' : 'transcribe';
+              const res = await transcribeChunk(e.data, getBcp47(selectedLanguage), mode);
+              if (res.transcript) {
+                const next = transcriptRef.current ? `${transcriptRef.current} ${res.transcript}` : res.transcript;
+                transcriptRef.current = next;
+                setTranscript(next);
+                setSttBadge(res.provider === 'sarvam' ? `Sarvam STT (${res.mode || 'transcribe'})` : 'Mock STT (Dev)');
+              }
+            } catch (err: any) {
+              setSttBadge(`STT Error (${err.message})`);
             }
-          } catch {
-            // Handled via fallback or local speech recognition
-          } finally {
-            setChunkStatus(prev => ({ ...prev, processed: prev.processed + 1 }));
-          }
+          })();
+          pendingTranscriptionsRef.current.push(p);
         }
       };
 
-      recorder.start(20000); // 20-second chunk slices
+      recorder.start(10000);
       setIsRecording(true);
-
+      setStage('listening');
       timerRef.current = setInterval(() => {
-        setRecordDuration(d => d + 1);
+        setRecordDuration((d) => d + 1);
       }, 1000);
-
     } catch (err: any) {
-      setErrorMsg('Microphone access denied or unavailable: ' + err.message);
-      setShowTypeInput(true);
+      setStage('error');
+      setErrorMsg('Microphone permission denied or unavailable: ' + err.message + '. You can type your visit below.');
     }
   };
 
-  const stopRecording = () => {
+  const togglePause = () => {
+    if (!mediaRecorderRef.current) return;
+    if (isPaused) {
+      if (mediaRecorderRef.current.state === 'paused') mediaRecorderRef.current.resume();
+      setIsPaused(false);
+    } else {
+      if (mediaRecorderRef.current.state === 'recording') mediaRecorderRef.current.pause();
+      setIsPaused(true);
+    }
+  };
+
+  const stopRecordingAndSend = async () => {
     setIsRecording(false);
+    setIsPaused(false);
     if (timerRef.current) clearInterval(timerRef.current);
 
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
     if (speechRecognitionRef.current) {
-      speechRecognitionRef.current.stop();
+      try { speechRecognitionRef.current.stop(); } catch {}
     }
+
+    // Wait for MediaRecorder final ondataavailable + pending Sarvam STT requests
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      await new Promise<void>((resolve) => {
+        const rec = mediaRecorderRef.current!;
+        rec.onstop = () => resolve();
+        rec.stop();
+        setTimeout(resolve, 1500);
+      });
+    }
+    await Promise.allSettled(pendingTranscriptionsRef.current);
     stopMediaTracks();
     setAudioLevel(0);
+
+    const finalTranscript = transcriptRef.current.trim();
+    if (finalTranscript) {
+      setStage('transcribed');
+      await processTranscriptAutomatically(finalTranscript, true);
+      setTranscript('');
+      transcriptRef.current = '';
+    } else {
+      setStage('idle');
+      setErrorMsg('No speech was detected. Please try speaking again or type your visit below.');
+    }
   };
 
-  const handleProcess = async (textToProcess: string) => {
-    const text = textToProcess.trim();
-    if (!text) {
-      setErrorMsg('Please provide a debrief transcript.');
-      return;
-    }
+  const processTranscriptAutomatically = async (textToProcess: string, fromVoiceOrAuto: boolean) => {
+    const clean = textToProcess.trim();
+    if (!clean) return;
     if (!consentGiven) {
       setErrorMsg(t.consentText);
       return;
     }
 
-    setIsProcessing(true);
     setErrorMsg(null);
+    setFailedTranscript(null);
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.role === 'user' && last.text === clean) return prev;
+      const userMsg: AssistantMessage = {
+        id: `user_${Date.now()}`,
+        role: 'user',
+        text: clean,
+        language: selectedLanguage,
+        timestamp: new Date().toISOString()
+      };
+      return [...prev, userMsg];
+    });
+    setTypedText('');
 
+    try {
+      setStage('understanding');
+      setConversationState('ANALYZING');
+      const res = await sendAssistantTurn({
+        sessionId: activeSessionId,
+        message: clean,
+        language: selectedLanguage
+      });
+      setStage('preparing');
+      setActiveSessionId(res.sessionId);
+      setConversationState(res.conversationState || 'GENERATING_FOLLOWUP');
+      setMessages((prev) => [...prev, res.reply]);
+      setLiveRecords(res.records);
+      setExtractorBadge(
+        res.extractorUsed === 'llm'
+          ? `AI Extracted (${res.providerDetail || 'LLM'})`
+          : `Basic mode, AI unavailable (${res.fallbackReason || 'Rules'})`
+      );
+      if (onRecordsLiveUpdate) {
+        onRecordsLiveUpdate(res.records, res.sessionId);
+      }
+
+      setStage('checking');
+      setConversationState('SPEAKING');
+      await speakText(res.reply.text);
+
+      if (res.shouldOpenReview && res.records.length > 0) {
+        setStage('ready');
+        setConversationState(res.conversationState || 'CONFIRMING');
+        setTimeout(() => {
+          onSessionReady({
+            session: {
+              id: res.sessionId,
+              createdAt: new Date().toISOString(),
+              consentGiven,
+              language: selectedLanguage,
+              transcript: clean,
+              chunkStatus: { total: 1, processed: 1, failed: 0 },
+              extractorUsed: res.extractorUsed === 'llm' ? 'llm' : 'rules',
+              status: res.conversationState === 'COMPLETED' ? 'completed' : 'active',
+              conversationState: res.conversationState
+            },
+            records: res.records,
+            reconciliation: res.reconciliation,
+            summary: res.summary
+          });
+        }, 700);
+      } else if (res.shouldContinueListening && fromVoiceOrAuto && handsFreeLoop) {
+        setConversationState('LISTENING');
+        await startRecording();
+      } else {
+        setStage('idle');
+        setConversationState(res.conversationState || 'IDLE');
+      }
+    } catch (err: any) {
+      setStage('error');
+      setConversationState('ERROR');
+      setFailedTranscript(clean);
+      const rawMsg = String(err?.message || 'Unknown error');
+      const isOffline = /Failed to fetch|NetworkError|ECONNREFUSED|HTTP 0/i.test(rawMsg);
+      setErrorMsg(
+        isOffline
+          ? 'Server offline or unreachable. Your transcript is preserved below — start the server and tap Retry.'
+          : `Could not process conversation: ${rawMsg}. Your transcript is preserved below — tap Retry.`
+      );
+    }
+  };
+
+  const handleFullDebriefSubmit = async () => {
+    const text = (transcript || typedText).trim();
+    if (!text) {
+      setErrorMsg('Please speak or enter a debrief transcript first.');
+      return;
+    }
+    setStage('understanding');
+    setErrorMsg(null);
     try {
       const res = await createSession({
         consentGiven,
         language: selectedLanguage,
         transcript: text
       });
+      setStage('ready');
       onSessionReady(res);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to process debrief');
-    } finally {
-      setIsProcessing(false);
+      setStage('error');
+      setFailedTranscript(text);
+      setErrorMsg(`Failed to process debrief: ${err.message}. Your transcript is preserved.`);
     }
   };
 
   const handleRunDemo = () => {
-    const demoTranscript = 'aaj teen ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine ki garbhwati hai, sab theek hai. phir doosra visit radha ke ghar tha jiska navjaat shishu 14 din ka hai, doodh nahi pi raha. teesra ghar kavita ke yahan gaye jiska bachha 2 saal ka hai.';
-    setConsentGiven(true);
-    setTranscript(demoTranscript);
-    handleProcess(demoTranscript);
+    const sample =
+      'Main Lakshmi se mili Kalyanpur gaon mein. Woh 7 mahine ki garbhwati hain. Unka agla visit agle hafte hai.';
+    processTranscriptAutomatically(sample, false);
   };
 
-  const formatTimer = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  const formatTime = (sec: number) => {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = (sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
   };
+
+  const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+  const isBusy = stage === 'greeting' || stage === 'understanding' || stage === 'preparing' || stage === 'checking';
+
+  const STEPPER_STATES: { key: ConversationState[]; label: string }[] = [
+    { key: ['LISTENING', 'GREETING'], label: 'Listening' },
+    { key: ['TRANSCRIBING'], label: 'Transcribing' },
+    { key: ['ANALYZING'], label: 'Understanding' },
+    { key: ['GENERATING_FOLLOWUP'], label: 'Preparing' },
+    { key: ['SPEAKING'], label: 'Speaking' },
+    { key: ['CONFIRMING', 'COMPLETED', 'IDLE'], label: 'Ready' },
+  ];
 
   return (
-    <div style={{ maxWidth: 850, margin: '24px auto', padding: '0 16px' }}>
-      {/* Title Card */}
-      <div className="khata-card" style={{ marginBottom: 20 }}>
-        <h2 style={{ fontSize: '1.5rem', marginBottom: 6 }}>{t.recordTitle}</h2>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 16 }}>{t.recordHint}</p>
-
-        {/* Consent Checkbox */}
-        <div style={{
-          backgroundColor: 'var(--bg-card-alt)',
-          border: '1px solid var(--border-khata)',
-          borderRadius: 6,
-          padding: '12px 16px',
-          marginBottom: 16,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12
-        }}>
-          <input
-            type="checkbox"
-            id="consentCheckbox"
-            checked={consentGiven}
-            onChange={(e) => setConsentGiven(e.target.checked)}
-            style={{ width: 22, height: 22, accentColor: 'var(--vermilion)', cursor: 'pointer' }}
-          />
-          <label htmlFor="consentCheckbox" style={{ fontSize: '0.9rem', cursor: 'pointer', lineHeight: 1.4 }}>
-            {t.consentText}
-          </label>
-        </div>
-
-        {/* Language Selection */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-          <label style={{ fontWeight: 600, fontSize: '0.95rem' }}>{t.languageSelect}</label>
-          {(['hinglish', 'hi', 'en'] as const).map(l => (
-            <button
-              key={l}
-              onClick={() => setSelectedLanguage(l)}
-              style={{
-                padding: '6px 14px',
-                minHeight: 36,
-                borderRadius: 4,
-                border: '1.5px solid var(--border-khata)',
-                backgroundColor: selectedLanguage === l ? 'var(--vermilion-light)' : 'transparent',
-                borderColor: selectedLanguage === l ? 'var(--vermilion)' : 'var(--border-khata)',
-                fontWeight: selectedLanguage === l ? 700 : 500,
-                cursor: 'pointer'
-              }}
-            >
-              {l === 'hinglish' ? 'Hinglish (Auto)' : (l === 'hi' ? 'हिन्दी (Hindi)' : 'English')}
-            </button>
-          ))}
-        </div>
-
-        {/* Main Microphone Action Area */}
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          padding: '24px 0',
-          borderTop: '1px solid var(--border-rule)',
-          borderBottom: '1px solid var(--border-rule)'
-        }}>
-          {/* Big Record Button */}
-          {!isRecording ? (
-            <button
-              onClick={startRecording}
-              className="btn-primary"
-              style={{
-                width: 220,
-                height: 64,
-                fontSize: '1.15rem',
-                borderRadius: 32,
-                boxShadow: '0 4px 12px rgba(194, 65, 12, 0.25)'
-              }}
-            >
-              🎙️ {t.recordStart}
-            </button>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-              <button
-                onClick={stopRecording}
-                className="btn-primary"
-                style={{
-                  width: 220,
-                  height: 64,
-                  fontSize: '1.15rem',
-                  borderRadius: 32,
-                  backgroundColor: '#DC2626'
-                }}
-              >
-                ⏹️ {t.recordStop}
-              </button>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <span style={{ fontWeight: 700, fontSize: '1.25rem', color: '#DC2626' }}>
-                  🔴 {formatTimer(recordDuration)}
-                </span>
-                {/* Audio Level Meter */}
-                <div style={{
-                  width: 140,
-                  height: 12,
-                  backgroundColor: 'var(--border-rule)',
-                  borderRadius: 6,
-                  overflow: 'hidden'
-                }}>
-                  <div style={{
-                    width: `${audioLevel}%`,
-                    height: '100%',
-                    backgroundColor: 'var(--vermilion)',
-                    transition: 'width 0.1s ease'
-                  }} />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Chunk upload queue status */}
-          {chunkStatus.total > 0 && (
-            <p style={{ marginTop: 12, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              {t.chunksProgress} {chunkStatus.processed} of {chunkStatus.total} processed
-            </p>
-          )}
-        </div>
-
-        {/* Progressive Transcript Display */}
-        {transcript && (
-          <div style={{ marginTop: 20 }}>
-            <h4 style={{ fontSize: '1rem', marginBottom: 8 }}>Progressive Transcript:</h4>
-            <div style={{
-              backgroundColor: 'var(--bg-card-alt)',
-              border: '1.5px solid var(--border-khata)',
-              borderRadius: 6,
-              padding: 14,
-              fontSize: '1rem',
-              lineHeight: 1.6,
-              minHeight: 80
-            }}>
-              {transcript}
-            </div>
-            <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button
-                onClick={() => handleProcess(transcript)}
-                disabled={isProcessing}
-                className="btn-primary"
-              >
-                {isProcessing ? 'Processing...' : `✍️ ${t.processTranscript}`}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Error Notification */}
-        {errorMsg && (
-          <div style={{
-            marginTop: 16,
-            padding: '12px 16px',
-            backgroundColor: '#FEE2E2',
-            border: '1px solid #DC2626',
-            borderRadius: 6,
-            color: '#B91C1C',
-            fontSize: '0.9rem'
+    <div className="page-container" style={{ maxWidth: 1100, margin: '0 auto' }}>
+      {/* Header */}
+      <div className="page-header" style={{ marginBottom: 16 }}>
+        <div>
+          <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            background: 'rgba(226,87,63,0.12)', color: '#E2573F',
+            borderRadius: 20, padding: '4px 12px', fontSize: '0.74rem', fontWeight: 700, marginBottom: 8
           }}>
-            ⚠️ {errorMsg}
-          </div>
-        )}
+            <Sparkles size={12} /> {STAGE_LABELS[stage]} · {conversationState}
+          </span>
+          <h2 style={{ fontSize: '1.7rem', fontWeight: 800, margin: 0 }}>
+            {t.recordTitle}
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginTop: 4, marginBottom: 0 }}>
+            Press the mic — BolBahi greets you, listens, structures records automatically, and opens Review.
+          </p>
+        </div>
 
-        {/* Demo Mode & Type Instead Buttons */}
-        <div style={{
-          marginTop: 24,
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12
-        }}>
+        {/* Voice, Hands-Free & Language Controls */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
-            onClick={() => setShowTypeInput(!showTypeInput)}
-            className="btn-secondary"
-          >
-            ⌨️ {t.typeInstead}
-          </button>
-
-          <button
-            onClick={handleRunDemo}
+            onClick={() => setHandsFreeLoop((h) => !h)}
             className="btn-secondary"
             style={{
-              borderColor: 'var(--vermilion)',
-              color: 'var(--vermilion)',
+              minHeight: 40,
+              padding: '8px 12px',
+              background: handsFreeLoop ? 'rgba(226,87,63,0.14)' : undefined,
+              borderColor: handsFreeLoop ? '#E2573F' : undefined,
+              color: handsFreeLoop ? '#E2573F' : undefined,
               fontWeight: 700
             }}
-            title={t.demoDesc}
+            title="Automatically resume listening after assistant speaks"
           >
-            ⭐ {t.demoButton}
+            <Mic size={15} />
+            <span>Hands-free: {handsFreeLoop ? 'ON' : 'OFF'}</span>
           </button>
+
+          <select
+            value={selectedLanguage}
+            onChange={(e) => setSelectedLanguage(e.target.value as SupportedLanguage)}
+            aria-label="Debrief language"
+            style={{ width: 'auto', minWidth: 170, padding: '8px 12px' }}
+          >
+            {LANG_OPTIONS.map((o) => (
+              <option key={o.code} value={o.code}>{o.label}</option>
+            ))}
+          </select>
+
+          <button
+            onClick={() => {
+              if (isSpeaking) stopAudioPlayback();
+              setIsMuted((m) => !m);
+            }}
+            className="btn-secondary"
+            style={{ minHeight: 40, padding: '8px 12px' }}
+          >
+            {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            <span>{isMuted ? 'Muted' : 'Voice On'}</span>
+          </button>
+
+          <select
+            value={speechRate}
+            onChange={(e) => setSpeechRate(Number(e.target.value))}
+            aria-label="Speaking speed"
+            style={{ width: 'auto', padding: '8px 10px' }}
+          >
+            <option value={0.75}>0.75x</option>
+            <option value={1.0}>1.0x</option>
+            <option value={1.25}>1.25x</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Conversation State Stepper */}
+      <div className="glass-panel" style={{ padding: '10px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto' }}>
+        {STEPPER_STATES.map((s, idx) => {
+          const active = s.key.includes(conversationState);
+          return (
+            <React.Fragment key={s.label}>
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: 6,
+                padding: '4px 10px', borderRadius: 20, fontSize: '0.76rem', fontWeight: 700, whiteSpace: 'nowrap',
+                background: active ? 'var(--terracotta-gradient)' : 'transparent',
+                color: active ? '#FFF' : 'var(--text-muted)',
+                border: active ? 'none' : '1px solid var(--glass-border)'
+              }}>
+                <span>{s.label}</span>
+              </div>
+              {idx < STEPPER_STATES.length - 1 && (
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>→</span>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </div>
+
+      {errorMsg && (
+        <div className="glass-panel" style={{ padding: 14, borderColor: 'var(--color-danger-border)', backgroundColor: 'var(--color-danger-bg)', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, color: 'var(--color-danger-text)', fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+            <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{errorMsg}</span>
+          </div>
+          {failedTranscript && (
+            <button onClick={() => processTranscriptAutomatically(failedTranscript, true)} className="btn-primary" style={{ minHeight: 36, flexShrink: 0 }}>
+              <RefreshCw size={14} /> Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="split-pane" style={{ display: 'flex', gap: 22, alignItems: 'flex-start' }}>
+        {/* Left: Conversational Assistant + Voice Studio */}
+        <div style={{ flex: 1.35, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="glass-panel" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.88rem', fontWeight: 500 }}>
+              <input
+                type="checkbox"
+                checked={consentGiven}
+                onChange={(e) => setConsentGiven(e.target.checked)}
+                style={{ width: 18, height: 18, accentColor: '#E2573F' }}
+              />
+              <span>{t.consentText}</span>
+            </label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+              <span className="badge badge-neutral" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{sttBadge}</span>
+              {ttsNotice && <span className="badge badge-info" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{ttsNotice}</span>}
+              {extractorBadge && (
+                <span className={`badge ${extractorBadge.startsWith('Basic mode') ? 'badge-warning' : 'badge-success'}`} style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                  {extractorBadge}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Conversation Thread */}
+          <div className="glass-panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 300, maxHeight: 420, overflowY: 'auto' }}>
+            {messages.map((m) => (
+              <div
+                key={m.id}
+                style={{
+                  alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                  maxWidth: '88%',
+                  background: m.role === 'user' ? 'var(--terracotta-gradient)' : 'var(--glass-bg-strong)',
+                  color: m.role === 'user' ? '#FFFFFF' : 'var(--text-primary)',
+                  padding: '12px 16px',
+                  borderRadius: m.role === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
+                  border: m.role === 'assistant' ? '1px solid var(--glass-border)' : 'none',
+                  boxShadow: m.role === 'user' ? '0 8px 20px -6px rgba(201,66,43,0.4)' : '0 4px 14px rgba(0,0,0,0.05)'
+                }}
+              >
+                <div style={{ fontSize: '0.72rem', opacity: 0.8, marginBottom: 4, fontWeight: 700 }}>
+                  {m.role === 'user' ? 'You (Worker)' : 'BolBahi Assistant'}
+                </div>
+                <p style={{ margin: 0, fontSize: '0.94rem', lineHeight: 1.5 }}>{m.text}</p>
+
+                {m.readbackText && (
+                  <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, backgroundColor: 'var(--glass-bg)', border: '1px solid var(--glass-border)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    <strong>Read-back:</strong> {m.readbackText}
+                  </div>
+                )}
+
+                {m.actions && m.actions.length > 0 && (
+                  <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {m.actions.map((a, idx) => (
+                      <span
+                        key={idx}
+                        className={`badge ${a.status === 'completed' ? 'badge-success' : a.status === 'suggested' ? 'badge-warning' : 'badge-neutral'}`}
+                      >
+                        {a.status.toUpperCase()}: {a.description}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {isBusy && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#E2573F', fontSize: '0.9rem', fontWeight: 700 }}>
+                <Loader2 size={16} className="spin" />
+                <span>{STAGE_LABELS[stage]}</span>
+              </div>
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Voice Recording & Input Dock */}
+          <div className="glass-panel-strong" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* Circular Mic Hero + Status */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+              {!isRecording ? (
+                <button
+                  onClick={handlePressSpeak}
+                  disabled={isBusy}
+                  aria-label={t.recordStart}
+                  style={{
+                    width: 82, height: 82, borderRadius: '50%',
+                    background: 'var(--terracotta-gradient)',
+                    color: '#FFF', border: '3px solid rgba(255,255,255,0.45)',
+                    boxShadow: '0 12px 28px -6px rgba(201,66,43,0.55)',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                    gap: 3, cursor: isBusy ? 'not-allowed' : 'pointer', flexShrink: 0,
+                    opacity: isBusy ? 0.6 : 1, transition: 'transform 0.15s ease'
+                  }}
+                >
+                  <Mic size={26} />
+                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Speak</span>
+                </button>
+              ) : (
+                <button
+                  onClick={stopRecordingAndSend}
+                  aria-label="Stop and process"
+                  className="recording-pulse"
+                  style={{
+                    width: 82, height: 82, borderRadius: '50%',
+                    background: 'linear-gradient(135deg, #dc2626, #991b1b)',
+                    color: '#FFF', border: '3px solid rgba(255,255,255,0.6)',
+                    boxShadow: '0 0 0 8px rgba(220,38,38,0.2)',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                    gap: 3, cursor: 'pointer', flexShrink: 0
+                  }}
+                >
+                  <Square size={22} />
+                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>Done</span>
+                </button>
+              )}
+
+              <div style={{ flex: 1, minWidth: 200 }}>
+                {isRecording ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ fontWeight: 800, color: '#dc2626', fontSize: '1rem' }}>
+                        {isPaused ? 'Paused' : 'Listening'} · {formatTime(recordDuration)}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 22 }}>
+                        {[1, 2, 3, 4, 5, 6].map((i) => (
+                          <div key={i} className="wave-bar" style={{ height: `${Math.max(25, Math.min(100, audioLevel + i * 9))}%`, background: '#E2573F' }} />
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button onClick={togglePause} className="btn-secondary" style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}>
+                        {isPaused ? <Play size={14} /> : <Pause size={14} />}
+                        <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                      </button>
+                      <button onClick={stopRecordingAndSend} className="btn-primary" style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem', backgroundColor: '#dc2626', borderColor: '#dc2626' }}>
+                        <Square size={14} /> Finish &amp; Process
+                      </button>
+                    </div>
+                  </div>
+                ) : isSpeaking ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span className="badge badge-info">Speaking response...</span>
+                    <button onClick={stopAudioPlayback} className="btn-secondary" style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.78rem' }}>
+                      Stop Audio
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 4 }}>
+                      Tap the microphone to start your visit debrief
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      Supports Hindi, Kannada, Tamil, Telugu, Malayalam &amp; English · Or type below
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {lastAssistantMsg && (
+                <button onClick={() => speakText(lastAssistantMsg.text)} className="btn-secondary" style={{ minHeight: 38, padding: '6px 12px', fontSize: '0.82rem' }}>
+                  <RotateCcw size={14} /> Replay
+                </button>
+              )}
+            </div>
+
+            {transcript && (
+              <div style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--glass-bg)', fontSize: '0.9rem', border: '1px solid var(--glass-border)' }}>
+                <strong>Live transcript:</strong> {transcript}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="text"
+                value={typedText}
+                onChange={(e) => setTypedText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && processTranscriptAutomatically(typedText, true)}
+                placeholder="Or type what happened in your visit..."
+                style={{ flex: 1 }}
+              />
+              <button
+                onClick={() => processTranscriptAutomatically(typedText, true)}
+                disabled={isBusy || !typedText.trim()}
+                className="btn-primary"
+                style={{ background: 'var(--terracotta-gradient)', border: 'none', minWidth: 48 }}
+                aria-label="Send and process"
+              >
+                <Send size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, borderTop: '1px solid var(--glass-border)', paddingTop: 10 }}>
+              <button onClick={handleRunDemo} className="btn-ghost" style={{ fontSize: '0.82rem', color: '#E2573F', fontWeight: 700 }}>
+                <Sparkles size={14} /> {t.demoButton}
+              </button>
+              <button onClick={() => setShowFullDebrief((s) => !s)} className="btn-ghost" style={{ fontSize: '0.82rem' }}>
+                <Keyboard size={14} /> {showFullDebrief ? 'Hide Batch Transcript' : 'Paste Full Transcript'}
+              </button>
+            </div>
+
+            {showFullDebrief && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
+                <textarea
+                  rows={4}
+                  value={transcript || typedText}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  placeholder={t.pastePlaceholder}
+                />
+                <button onClick={handleFullDebriefSubmit} disabled={isBusy} className="btn-primary" style={{ background: 'var(--terracotta-gradient)', border: 'none' }}>
+                  <FileText size={16} /> {t.processTranscript}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Type / Paste Accordion */}
-        {showTypeInput && (
-          <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px dashed var(--border-khata)' }}>
-            <textarea
-              rows={4}
-              value={typedText}
-              onChange={(e) => setTypedText(e.target.value)}
-              placeholder={t.pastePlaceholder}
-              style={{
-                width: '100%',
-                padding: 12,
-                borderRadius: 6,
-                border: '1.5px solid var(--border-khata)',
-                fontSize: '1rem',
-                lineHeight: 1.5,
-                marginBottom: 10
-              }}
-            />
-            <button
-              onClick={() => handleProcess(typedText)}
-              disabled={isProcessing || !typedText.trim()}
-              className="btn-primary"
-            >
-              {isProcessing ? 'Processing...' : `✍️ ${t.processTranscript}`}
-            </button>
+        {/* Right: Live Structured Records */}
+        <div style={{ flex: 0.9, minWidth: 280, display: 'flex', flexDirection: 'column', gap: 14, position: 'sticky', top: 20 }}>
+          <div className="glass-panel" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
+                <MessageSquare size={17} color="#E2573F" />
+                Captured in Session ({liveRecords.length})
+              </h3>
+            </div>
+
+            {liveRecords.length === 0 ? (
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
+                Every visit you mention is automatically split into separate beneficiary entries, partially saved, and sent to Review.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {liveRecords.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      background: 'var(--glass-bg-strong)',
+                      border: '1px solid var(--glass-border)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <strong style={{ fontSize: '0.94rem' }}>
+                        {r.fields.name?.value || 'Unnamed Beneficiary'}
+                      </strong>
+                      <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
+                        {r.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      {r.fields.beneficiaryType?.value?.replace('_', ' ') || 'Type pending'}
+                      {r.fields.gestation ? ` · ${r.fields.gestation.value.raw}` : ''}
+                      {r.fields.age ? ` · ${r.fields.age.value.raw}` : ''}
+                      {r.fields.place ? ` · ${r.fields.place.value}` : ''}
+                    </div>
+                    {r.issues.length > 0 && (
+                      <div style={{ marginTop: 6, fontSize: '0.78rem', color: 'var(--color-warning-text)' }}>
+                        Missing: {r.issues.map((i) => i.field).join(', ')}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

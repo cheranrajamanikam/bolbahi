@@ -1,198 +1,708 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Language, translations } from '../i18n';
-import { BeneficiaryRecord, DayCloseSummary, Reconciliation } from '@bolbahi/core';
+import { BeneficiaryRecord, DayCloseSummary, FollowUpItem, Reconciliation, WorkerProfile } from '@bolbahi/core';
+import {
+  acknowledgeDangerFlag,
+  completeFollowUp,
+  confirmFollowUp,
+  getAajKaHisaab,
+  getAiSummary,
+  getHealthIntegrations,
+  listRecords
+} from '../api';
+import {
+  Mic,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Volume2,
+  Square,
+  Users,
+  FileSpreadsheet,
+  AlertOctagon,
+  Sparkles,
+  Loader2,
+  Copy,
+  RefreshCw,
+  Check,
+  TrendingUp,
+  CalendarDays,
+  ArrowRight,
+  BookOpen,
+  ClipboardCheck,
+  Activity
+} from 'lucide-react';
+import { OdometerNumber } from '../components/OdometerNumber';
 
 interface DashboardScreenProps {
   lang: Language;
+  mode?: 'home' | 'summary';
+  worker: WorkerProfile | null;
+  sessionId?: string | null;
   reconciliation: Reconciliation | null;
   summary: DayCloseSummary | null;
   records: BeneficiaryRecord[];
-  onGoToRegister: () => void;
+  onNavigate: (screen: 'dashboard' | 'speak' | 'review' | 'summary' | 'register' | 'memory' | 'accuracy' | 'health') => void;
+  onRecordsUpdated?: (records: BeneficiaryRecord[]) => void;
+}
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 5) return 'Shubh Ratri';
+  if (hour < 12) return 'Namaste';
+  if (hour < 17) return 'Namaste';
+  if (hour < 21) return 'Shubh Sandhya';
+  return 'Shubh Ratri';
+}
+
+function getTodayISO(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getWeekDays() {
+  const today = new Date();
+  const days = [];
+  for (let i = -3; i <= 3; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + i);
+    days.push({
+      label: d.toLocaleDateString('en-IN', { weekday: 'short' }),
+      date: d.getDate(),
+      isToday: i === 0
+    });
+  }
+  return days;
 }
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   lang,
-  reconciliation,
+  mode = 'home',
+  worker,
+  sessionId,
   summary,
   records,
-  onGoToRegister
+  onNavigate,
+  onRecordsUpdated
 }) => {
-  const t = translations[lang];
+  const t = translations[lang] || translations.hi;
+  const [allRecords, setAllRecords] = useState<BeneficiaryRecord[]>([]);
+  const [hisaab, setHisaab] = useState<{
+    date: string;
+    totalVisitEntries: number;
+    uniqueBeneficiariesCount: number;
+    unnamedEntriesCount: number;
+    confirmedCount: number;
+    incompleteCount: number;
+    awaitingReviewCount: number;
+    servicesRecorded: string[];
+    openDangerFlags: any[];
+    pendingFollowUps: FollowUpItem[];
+  } | null>(null);
+  const [readinessLabel, setReadinessLabel] = useState<string>('Checking...');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [aiSummaryState, setAiSummaryState] = useState<
+    | { status: 'idle' }
+    | { status: 'loading' }
+    | { status: 'done'; source: string; markdown?: string; message: string }
+    | { status: 'error'; message: string }
+  >({ status: 'idle' });
 
-  const handlePlaySpokenSummary = () => {
-    if (!summary?.spokenSummaryText || !('speechSynthesis' in window)) return;
+  const loadDashboardData = async () => {
+    try {
+      const [recs, today] = await Promise.all([
+        listRecords({ view: 'all' }),
+        getAajKaHisaab()
+      ]);
+      setAllRecords(recs);
+      setHisaab(today);
+    } catch {
+      // Ignored if offline
+    }
+  };
 
+  useEffect(() => {
+    loadDashboardData();
+    getHealthIntegrations()
+      .then((res) => {
+        const stt = res.integrations.sarvamStt?.status;
+        const db = res.integrations.postgres?.status;
+        setReadinessLabel(
+          stt === 'HEALTHY'
+            ? `Sarvam STT · ${db === 'HEALTHY' ? 'PostgreSQL' : 'Local Store'}`
+            : `Browser Voice · ${db === 'HEALTHY' ? 'PostgreSQL' : 'Local Store'}`
+        );
+      })
+      .catch(() => setReadinessLabel('Offline / Local Mode'));
+  }, [records]);
+
+  const handleGenerateAiSummary = async () => {
+    if (!sessionId) return;
+    setAiSummaryState({ status: 'loading' });
+    try {
+      const result = await getAiSummary(sessionId);
+      setAiSummaryState({
+        status: 'done',
+        source: result.source,
+        markdown: result.aiSummaryMarkdown,
+        message: result.message
+      });
+    } catch (e: any) {
+      setAiSummaryState({ status: 'error', message: e.message || 'Summary request failed' });
+    }
+  };
+
+  const handlePlaySummary = (textToSpeak: string) => {
+    if (!textToSpeak || !('speechSynthesis' in window)) return;
     if (isPlayingAudio) {
       window.speechSynthesis.cancel();
       setIsPlayingAudio(false);
       return;
     }
-
     window.speechSynthesis.cancel();
     setIsPlayingAudio(true);
-
-    const utterance = new SpeechSynthesisUtterance(summary.spokenSummaryText);
-    utterance.lang = 'hi-IN';
-    utterance.rate = 0.9;
-    utterance.onend = () => setIsPlayingAudio(false);
-    utterance.onerror = () => setIsPlayingAudio(false);
-
-    window.speechSynthesis.speak(utterance);
+    const u = new SpeechSynthesisUtterance(textToSpeak);
+    const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
+    u.lang = map[lang] || 'hi-IN';
+    u.onend = () => setIsPlayingAudio(false);
+    u.onerror = () => setIsPlayingAudio(false);
+    window.speechSynthesis.speak(u);
   };
 
-  const openDangerFlags = records.flatMap(r =>
-    r.dangerFlags.filter(f => !f.acknowledged).map(f => ({
-      ...f,
-      beneficiaryName: r.fields.name?.value || 'Unknown'
-    }))
-  );
+  const handleCopySummary = (text: string) => {
+    navigator.clipboard?.writeText(text);
+  };
+
+  const handleConfirmFollowUp = async (id: string) => {
+    await confirmFollowUp(id);
+    loadDashboardData();
+  };
+
+  const handleCompleteFollowUp = async (id: string) => {
+    await completeFollowUp(id);
+    loadDashboardData();
+  };
+
+  const handleAcknowledgeFlag = async (flagId: string) => {
+    const res = await acknowledgeDangerFlag(flagId);
+    if (onRecordsUpdated) {
+      onRecordsUpdated(records.map((r) => (r.id === res.record.id ? res.record : r)));
+    }
+    loadDashboardData();
+  };
+
+  const effectiveRecords = allRecords.length > 0 ? allRecords : records;
+  const totalCaptured = effectiveRecords.length;
+  const incompleteTotal = effectiveRecords.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
+  const awaitingTotal = effectiveRecords.filter((r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation').length;
+  const confirmedTotal = effectiveRecords.filter((r) => r.status === 'confirmed').length;
+  const pendingFollowUpCount = hisaab?.pendingFollowUps.length ?? 0;
+  const dangerCount = hisaab?.openDangerFlags.length ?? 0;
+
+  // Progress %: confirmed / total
+  const progressPct = totalCaptured > 0 ? Math.round((confirmedTotal / totalCaptured) * 100) : 0;
+
+  const hisaabSpokenText = hisaab
+    ? `Aaj Ka Hisaab for ${hisaab.date}. ${hisaab.totalVisitEntries} visit entries recorded across ${hisaab.uniqueBeneficiariesCount} named beneficiaries. ${hisaab.confirmedCount} confirmed, ${hisaab.incompleteCount} incomplete, and ${hisaab.pendingFollowUps.length} pending follow-ups.`
+    : '';
+
+  const weekDays = getWeekDays();
+  const todayDate = new Date().getDate();
+  const todayMonth = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const greeting = getTimeGreeting();
 
   return (
-    <div style={{ maxWidth: 900, margin: '24px auto', padding: '0 16px' }}>
-      {/* Title Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h2 style={{ fontSize: '1.6rem' }}>{t.dashTitle}</h2>
-          <p style={{ color: 'var(--text-muted)' }}>{t.dashSubtitle}</p>
-        </div>
-        <button onClick={onGoToRegister} className="btn-primary">
-          📖 {t.navRegister} →
-        </button>
-      </div>
+    <div className="page-container" style={{ maxWidth: 1100, margin: '0 auto' }}>
 
-      {/* Spoken Day-Close Summary Card */}
-      {summary && (
-        <div className="khata-card" style={{ marginBottom: 20, backgroundColor: 'var(--bg-card-alt)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <h3 style={{ fontSize: '1.15rem' }}>📢 {t.spokenSummaryCard}</h3>
-            <button
-              onClick={handlePlaySpokenSummary}
-              className="btn-primary"
-              style={{ minHeight: 38, padding: '6px 16px', fontSize: '0.9rem' }}
-            >
-              {isPlayingAudio ? `⏹️ ${t.stopSummary}` : `▶️ ${t.playSummary}`}
+      {/* ======= HOME MODE: GLASSY STUDIO HERO ======= */}
+      {mode === 'home' && (
+        <>
+          {/* Greeting row */}
+          <div style={{ marginBottom: 20, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h1 style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: '-0.03em', margin: 0, color: 'var(--text-primary)' }}>
+                {greeting}{worker ? `, ${worker.name.split(' ')[0]}` : ''} 🙏
+              </h1>
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                {dangerCount > 0 && (
+                  <span style={{ marginLeft: 12, color: '#E2573F', fontWeight: 700 }}>
+                    · {dangerCount} thing{dangerCount > 1 ? 's' : ''} need{dangerCount === 1 ? 's' : ''} attention
+                  </span>
+                )}
+              </p>
+            </div>
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6,
+              fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-muted)',
+              background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
+              borderRadius: 20, padding: '5px 12px', backdropFilter: 'blur(12px)'
+            }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
+              {readinessLabel}
+            </span>
+          </div>
+
+          {/* Main 2-column grid */}
+          <div className="studio-home-grid" style={{ marginBottom: 20 }}>
+
+            {/* ---- HERO TERRACOTTA CARD ---- */}
+            <div className="hero-terracotta-card" style={{ position: 'relative', overflow: 'hidden', padding: 28 }}>
+              {/* Decorative background rings – z-index 0, pointer-events none */}
+              <div style={{
+                position: 'absolute', right: -60, top: -60,
+                width: 260, height: 260, borderRadius: '50%',
+                border: '36px solid rgba(255,255,255,0.09)',
+                pointerEvents: 'none', zIndex: 0
+              }} />
+              <div style={{
+                position: 'absolute', right: -120, top: -120,
+                width: 380, height: 380, borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.07)',
+                pointerEvents: 'none', zIndex: 0
+              }} />
+
+              {/* Two-column flex: left content + right progress ring */}
+              <div style={{
+                position: 'relative', zIndex: 1,
+                display: 'flex', alignItems: 'center', gap: 24
+              }}>
+                {/* ---- LEFT COLUMN ---- */}
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                  {/* Pill */}
+                  <span style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 5,
+                    background: 'rgba(255,255,255,0.18)', borderRadius: 20,
+                    padding: '4px 12px', fontSize: '0.74rem', fontWeight: 700,
+                    color: 'rgba(255,255,255,0.9)', alignSelf: 'flex-start',
+                    backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.2)'
+                  }}>
+                    <Activity size={12} /> Today's fieldwork
+                  </span>
+
+                  {/* Headline */}
+                  <h2 style={{
+                    fontSize: '1.9rem', fontWeight: 800, letterSpacing: '-0.03em',
+                    color: '#FFF', lineHeight: 1.2, margin: '12px 0 0'
+                  }}>
+                    Your day is on a{' '}
+                    <span style={{ fontFamily: 'var(--font-serif-editorial, "Instrument Serif", serif)', fontStyle: 'italic' }}>roll</span>
+                  </h2>
+
+                  {/* Subtitle */}
+                  <p style={{
+                    fontSize: '0.88rem', color: 'rgba(255,255,255,0.78)',
+                    margin: '8px 0 0', maxWidth: '40ch', textWrap: 'balance' as any
+                  }}>
+                    {totalCaptured === 0
+                      ? 'No visits yet. Press Speak to start your first entry.'
+                      : `${progressPct}% of today's captured records confirmed · ${awaitingTotal} ready for review`}
+                  </p>
+
+                  {/* Stats row */}
+                  <div style={{ display: 'flex', gap: 28, marginTop: 20, alignItems: 'flex-start' }}>
+                    {[
+                      { label: 'Visits', value: hisaab?.totalVisitEntries ?? totalCaptured },
+                      { label: 'Follow-ups', value: pendingFollowUpCount },
+                      { label: 'Pending review', value: awaitingTotal },
+                    ].map(stat => (
+                      <div key={stat.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                        <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#FFF', lineHeight: 1 }}>
+                          <OdometerNumber value={stat.value} />
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.7)', marginTop: 4, lineHeight: 1.3 }}>{stat.label}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Buttons row */}
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 20 }}>
+                    <button
+                      onClick={() => onNavigate('speak')}
+                      style={{
+                        background: '#FFF', color: '#B03A25', border: 'none',
+                        borderRadius: 12, padding: '0 20px', height: 44, fontWeight: 800, fontSize: '0.9rem',
+                        cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8,
+                        boxShadow: '0 4px 14px rgba(0,0,0,0.2)', flexShrink: 0
+                      }}
+                    >
+                      <Mic size={16} /> Start speaking
+                    </button>
+                    <button
+                      onClick={() => onNavigate('register')}
+                      style={{
+                        background: 'rgba(255,255,255,0.18)', color: '#FFF',
+                        border: '1px solid rgba(255,255,255,0.3)', backdropFilter: 'blur(8px)',
+                        borderRadius: 12, padding: '0 20px', height: 44, fontWeight: 700, fontSize: '0.9rem',
+                        cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0
+                      }}
+                    >
+                      <BookOpen size={16} /> View register
+                    </button>
+                  </div>
+                </div>
+
+                {/* ---- RIGHT COLUMN: Progress ring ---- */}
+                <div style={{
+                  flexShrink: 0,
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8
+                }}>
+                  {/* Ring wrapper – text absolutely centered inside */}
+                  <div style={{ position: 'relative', width: 96, height: 96 }}>
+                    <svg width={96} height={96} viewBox="0 0 96 96">
+                      <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="9" />
+                      <circle
+                        cx="48" cy="48" r="40" fill="none"
+                        stroke="rgba(255,255,255,0.85)" strokeWidth="9"
+                        strokeLinecap="round"
+                        strokeDasharray={`${2 * Math.PI * 40}`}
+                        strokeDashoffset={`${2 * Math.PI * 40 * (1 - progressPct / 100)}`}
+                        transform="rotate(-90 48 48)"
+                      />
+                    </svg>
+                    {/* Percentage text – absolutely centered over the ring */}
+                    <div style={{
+                      position: 'absolute', inset: 0,
+                      display: 'grid', placeItems: 'center',
+                      color: '#FFF', fontSize: '1.05rem', fontWeight: 800, lineHeight: 1
+                    }}>
+                      {progressPct}%
+                    </div>
+                  </div>
+                  <span style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.7)', textAlign: 'center' }}>confirmed</span>
+                </div>
+              </div>
+            </div>
+
+            {/* ---- CALENDAR CARD ---- */}
+            <div className="glass-panel" style={{ padding: 22 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+                <div>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    {todayMonth}
+                  </div>
+                  <div style={{ fontSize: '3.2rem', fontWeight: 900, lineHeight: 1, color: 'var(--text-primary)', letterSpacing: '-0.04em' }}>
+                    {todayDate}
+                  </div>
+                </div>
+                <CalendarDays size={20} style={{ color: 'var(--text-muted)', marginTop: 4 }} />
+              </div>
+
+              {/* Week strip */}
+              <div style={{ display: 'flex', gap: 4, marginBottom: 18 }}>
+                {weekDays.map((d, i) => (
+                  <div key={i} style={{
+                    flex: 1, textAlign: 'center', borderRadius: 10,
+                    padding: '6px 2px',
+                    background: d.isToday ? '#E2573F' : 'var(--glass-bg)',
+                    border: d.isToday ? '1px solid #E2573F' : '1px solid var(--glass-border)'
+                  }}>
+                    <div style={{ fontSize: '0.62rem', fontWeight: 600, color: d.isToday ? 'rgba(255,255,255,0.8)' : 'var(--text-muted)' }}>{d.label}</div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: d.isToday ? '#FFF' : 'var(--text-primary)' }}>{d.date}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Today's follow-ups */}
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                Today's follow-ups
+              </div>
+              {pendingFollowUpCount === 0 ? (
+                <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <CheckCircle2 size={14} style={{ color: '#22c55e' }} /> All clear for today
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {(hisaab?.pendingFollowUps ?? []).slice(0, 3).map((f, i) => (
+                    <div key={i} style={{
+                      display: 'flex', alignItems: 'center', gap: 8,
+                      padding: '7px 10px', borderRadius: 8,
+                      background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
+                      fontSize: '0.8rem'
+                    }}>
+                      <Clock size={12} style={{ color: '#E2573F', flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ fontWeight: 700 }}>{f.beneficiaryName}</span>
+                        <span style={{ color: 'var(--text-muted)', marginLeft: 4 }}>· {f.dueText}</span>
+                      </div>
+                    </div>
+                  ))}
+                  {pendingFollowUpCount > 3 && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                      +{pendingFollowUpCount - 3} more
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ---- STATS ROW (4 glass cards) ---- */}
+          <div className="studio-stats-grid" style={{ marginBottom: 20 }}>
+            {[
+              { label: 'Total visits', value: hisaab?.totalVisitEntries ?? totalCaptured, sub: 'All entries today', color: 'var(--text-primary)', icon: Users },
+              { label: 'Named beneficiaries', value: hisaab?.uniqueBeneficiariesCount ?? 0, sub: 'Distinct individuals', color: '#6366f1', icon: Users },
+              { label: 'Follow-ups pending', value: pendingFollowUpCount, sub: 'Needs scheduling', color: '#E2573F', icon: Clock },
+              { label: 'Awaiting review', value: awaitingTotal, sub: 'Ready for confirm', color: '#f59e0b', icon: ClipboardCheck },
+            ].map(stat => {
+              const Icon = stat.icon;
+              return (
+                <div key={stat.label} className="glass-panel" style={{ padding: '18px 20px' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                      {stat.label}
+                    </span>
+                    <Icon size={16} style={{ color: stat.color, opacity: 0.6 }} />
+                  </div>
+                  <div style={{ fontSize: '2.1rem', fontWeight: 900, color: stat.color, lineHeight: 1, letterSpacing: '-0.03em' }}>
+                    <OdometerNumber value={stat.value} />
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>{stat.sub}</div>
+                  {/* Sparkline stub */}
+                  <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 18, marginTop: 10 }}>
+                    {[0.3, 0.5, 0.4, 0.7, 0.6, 0.8, stat.value > 0 ? 1 : 0.1].map((h, i) => (
+                      <div key={i} style={{ flex: 1, height: `${h * 100}%`, borderRadius: 2, background: stat.color, opacity: 0.25 + h * 0.4 }} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* ---- QUICK ACTION TILES ---- */}
+          <div className="studio-actions-grid" style={{ marginBottom: 24 }}>
+            {[
+              { label: 'Start a conversation', sub: 'Speak to capture visits', icon: Mic, screen: 'speak', accent: '#E2573F' },
+              { label: 'Review pending records', sub: `${awaitingTotal + incompleteTotal} records need attention`, icon: ClipboardCheck, screen: 'review', accent: '#6366f1' },
+              { label: "Today's summary", sub: 'Listen to Aaj Ka Hisaab', icon: Volume2, screen: 'summary', accent: '#059669' },
+              { label: 'Export Register', sub: 'View all beneficiary records', icon: BookOpen, screen: 'register', accent: '#f59e0b' },
+            ].map(action => {
+              const Icon = action.icon;
+              return (
+                <button
+                  key={action.screen}
+                  onClick={() => onNavigate(action.screen as any)}
+                  style={{
+                    display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
+                    padding: 20, borderRadius: 18, cursor: 'pointer', textAlign: 'left',
+                    background: 'var(--glass-bg)', backdropFilter: 'blur(18px)',
+                    border: '1px solid var(--glass-border)',
+                    boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
+                    transition: 'transform 0.15s, box-shadow 0.15s',
+                  }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-2px)'; (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 6px 24px rgba(0,0,0,0.12)'; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.transform = ''; (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 2px 12px rgba(0,0,0,0.06)'; }}
+                >
+                  <div style={{ width: 40, height: 40, borderRadius: 12, background: `${action.accent}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon size={20} style={{ color: action.accent }} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)', marginBottom: 2 }}>{action.label}</div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>{action.sub}</div>
+                  </div>
+                  <ArrowRight size={14} style={{ color: 'var(--text-muted)', marginTop: 'auto', alignSelf: 'flex-end' }} />
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* ======= BOTH MODES: Aaj Ka Hisaab ======= */}
+      <div className="glass-panel" style={{ padding: 24, marginBottom: 22 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+          <div>
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
+              background: 'rgba(226,87,63,0.12)', color: '#E2573F',
+              borderRadius: 20, padding: '3px 10px', fontSize: '0.72rem', fontWeight: 700, marginBottom: 8
+            }}>
+              Daily Account
+            </span>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
+              Aaj Ka Hisaab — Today's Work Summary{' '}
+              <span style={{ fontWeight: 500, fontSize: '1rem', color: 'var(--text-muted)' }}>
+                ({hisaab?.date || getTodayISO()})
+              </span>
+            </h3>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 4, margin: 0 }}>
+              Calculated directly from saved records. Visit entry counts and unique named beneficiaries shown separately.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button onClick={() => handlePlaySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 36 }}>
+              {isPlayingAudio ? <Square size={14} /> : <Volume2 size={14} />}
+              <span>{isPlayingAudio ? 'Stop' : 'Listen'}</span>
+            </button>
+            <button onClick={() => handleCopySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 36 }}>
+              <Copy size={14} /> Copy
+            </button>
+            <button onClick={() => onNavigate('register')} className="btn-primary" style={{ minHeight: 36, background: '#E2573F', border: 'none' }}>
+              <FileSpreadsheet size={14} /> Open Register
             </button>
           </div>
-          <p style={{ fontSize: '1.05rem', lineHeight: 1.6, fontStyle: 'italic', color: 'var(--text-ink)' }}>
-            "{summary.spokenSummaryText}"
-          </p>
         </div>
-      )}
 
-      {/* Reconciliation Visual Tally */}
-      {reconciliation && (
-        <div className="khata-card" style={{ marginBottom: 20 }}>
-          <h3 style={{ fontSize: '1.2rem', marginBottom: 14 }}>
-            ⚖️ {t.reconciliationCard}
-          </h3>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14, marginBottom: 14 }}>
-            <div style={{ padding: 14, backgroundColor: 'var(--bg-card-alt)', borderRadius: 6, border: '1px solid var(--border-rule)', textAlign: 'center' }}>
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', display: 'block' }}>{t.visitsMentioned}</span>
-              <strong style={{ fontSize: '1.8rem', color: 'var(--vermilion)' }}>
-                {reconciliation.visitsMentioned !== undefined ? reconciliation.visitsMentioned : '—'}
-              </strong>
+        {hisaab ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+            <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Today's Counts</div>
+              <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.totalVisitEntries}</strong> <span style={{ color: 'var(--text-muted)' }}>visit entries</span></div>
+                <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.uniqueBeneficiariesCount}</strong> <span style={{ color: 'var(--text-muted)' }}>named beneficiaries</span></div>
+                {hisaab.unnamedEntriesCount > 0 && (
+                  <div style={{ color: '#f59e0b', fontWeight: 600 }}>{hisaab.unnamedEntriesCount} missing name</div>
+                )}
+              </div>
             </div>
 
-            <div style={{ padding: 14, backgroundColor: 'var(--bg-card-alt)', borderRadius: 6, border: '1px solid var(--border-rule)', textAlign: 'center' }}>
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', display: 'block' }}>{t.recordsFound}</span>
-              <strong style={{ fontSize: '1.8rem', color: 'var(--text-ink)' }}>
-                {reconciliation.recordsFound}
-              </strong>
+            <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Services & Activities</div>
+              {hisaab.servicesRecorded.length > 0 ? (
+                <ul style={{ paddingLeft: 18, margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                  {hisaab.servicesRecorded.map((s, i) => <li key={i}>{s}</li>)}
+                </ul>
+              ) : (
+                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No services recorded today.</span>
+              )}
             </div>
 
-            <div style={{ padding: 14, backgroundColor: 'var(--bg-card-alt)', borderRadius: 6, border: '1px solid var(--border-rule)', textAlign: 'center' }}>
-              <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', display: 'block' }}>{t.recordsConfirmed}</span>
-              <strong style={{ fontSize: '1.8rem', color: 'var(--success-green)' }}>
-                {reconciliation.recordsConfirmed}
-              </strong>
+            <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Needs Attention</div>
+              <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div><strong style={{ color: '#f59e0b' }}>{hisaab.incompleteCount}</strong> <span style={{ color: 'var(--text-muted)' }}>incomplete records</span></div>
+                <div><strong style={{ color: '#E2573F' }}>{hisaab.openDangerFlags.length}</strong> <span style={{ color: 'var(--text-muted)' }}>open danger alerts</span></div>
+                <div><strong style={{ color: '#6366f1' }}>{hisaab.pendingFollowUps.length}</strong> <span style={{ color: 'var(--text-muted)' }}>pending follow-ups</span></div>
+              </div>
             </div>
           </div>
-
-          {reconciliation.matches ? (
-            <p style={{ color: 'var(--success-green)', fontWeight: 600, fontSize: '0.95rem' }}>
-              ✓ {t.reconciledMatch}
-            </p>
-          ) : (
-            <div style={{ backgroundColor: 'var(--warning-bg)', padding: '10px 14px', borderRadius: 4, color: 'var(--warning-amber)' }}>
-              ⚠️ {reconciliation.warning}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Open Danger Flags Requiring Immediate Action */}
-      <div className="khata-card" style={{ marginBottom: 20 }}>
-        <h3 style={{ fontSize: '1.2rem', marginBottom: 12, color: openDangerFlags.length > 0 ? '#DC2626' : 'var(--text-ink)' }}>
-          🚨 {t.openDangerFlags} ({openDangerFlags.length})
-        </h3>
-
-        {openDangerFlags.length === 0 ? (
-          <p style={{ color: 'var(--success-green)', fontWeight: 600 }}>
-            ✓ {t.noOpenDanger}
-          </p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {openDangerFlags.map((flag, idx) => (
-              <div
-                key={idx}
-                style={{
-                  backgroundColor: '#FEF2F2',
-                  border: '1.5px solid #DC2626',
-                  borderRadius: 6,
-                  padding: 12
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: '1rem', color: '#B91C1C' }}>
-                    {flag.beneficiaryName}: {flag.title}
-                  </strong>
-                  <a
-                    href={flag.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ fontSize: '0.8rem', color: '#B91C1C', textDecoration: 'underline' }}
-                  >
-                    MoHFW Guidelines ↗
-                  </a>
-                </div>
-                <p style={{ marginTop: 4, fontSize: '0.9rem' }}>{flag.guidance}</p>
-              </div>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-muted)', padding: '12px 0' }}>
+            <Loader2 size={16} className="spin" /> Loading today's records...
           </div>
         )}
       </div>
 
-      {/* Upcoming Follow-ups Due */}
-      {summary && summary.followUpsDue.length > 0 && (
-        <div className="khata-card">
-          <h3 style={{ fontSize: '1.2rem', marginBottom: 12 }}>
-            📅 {t.followUpsCard} ({summary.followUpsDue.length})
+      {/* Follow-Up Tracker & Danger Flags */}
+      <div className="grid-2" style={{ marginBottom: 22 }}>
+        <div className="glass-panel" style={{ padding: 20 }}>
+          <h3 style={{ fontSize: '1rem', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+            <Clock size={17} color="#6366f1" />
+            Follow-Up Tracker <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({pendingFollowUpCount})</span>
           </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {summary.followUpsDue.map((item, idx) => (
-              <div
-                key={idx}
-                style={{
-                  padding: '10px 14px',
-                  backgroundColor: 'var(--bg-card-alt)',
-                  borderRadius: 4,
-                  border: '1px solid var(--border-rule)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
-                }}
-              >
-                <div>
-                  <strong>{item.beneficiaryName}</strong>: {item.note}
+          {!hisaab || hisaab.pendingFollowUps.length === 0 ? (
+            <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>No pending follow-ups right now.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {hisaab.pendingFollowUps.map((f) => (
+                <div key={f.id || f.recordId} style={{
+                  padding: '10px 12px', borderRadius: 10,
+                  background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
+                }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{f.beneficiaryName}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{f.note} · Due: {f.dueText}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {!f.confirmedByWorker && (
+                      <button onClick={() => handleConfirmFollowUp(f.id || f.recordId)} className="btn-secondary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }}>
+                        Confirm Date
+                      </button>
+                    )}
+                    <button onClick={() => handleCompleteFollowUp(f.id || f.recordId)} className="btn-primary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem', background: '#E2573F', border: 'none' }}>
+                      <Check size={12} /> Done
+                    </button>
+                  </div>
                 </div>
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--vermilion)' }}>
-                  {item.dueText}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="glass-panel" style={{ padding: 20 }}>
+          <h3 style={{ fontSize: '1rem', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+            <AlertOctagon size={17} color="#E2573F" />
+            Observations Requiring Attention <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({dangerCount})</span>
+          </h3>
+          {!hisaab || hisaab.openDangerFlags.length === 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#22c55e', fontSize: '0.88rem' }}>
+              <CheckCircle2 size={16} /> {t.noOpenDanger}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {hisaab.openDangerFlags.map((flag: any) => (
+                <div key={flag.id} style={{
+                  padding: '10px 12px', borderRadius: 10,
+                  background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.2)',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
+                }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#dc2626' }}>
+                      {flag.beneficiaryName} — {flag.title}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{flag.guidance}</div>
+                  </div>
+                  <button onClick={() => handleAcknowledgeFlag(flag.id)} className="btn-secondary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }}>
+                    {t.anmInformedBtn}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Session AI Summary (only if session active) */}
+      {sessionId && (
+        <div className="glass-panel" style={{ padding: 24, marginBottom: 22 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+            <div>
+              <h3 style={{ fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, margin: 0 }}>
+                <Sparkles size={18} color="#E2573F" /> Session Structured Summary
+              </h3>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4, margin: 0 }}>
+                {aiSummaryState.status === 'done'
+                  ? `Source: ${aiSummaryState.source.toUpperCase()} — ${aiSummaryState.message}`
+                  : 'AI-formatted or deterministic summary for this session.'}
+              </p>
+            </div>
+            <button
+              onClick={handleGenerateAiSummary}
+              disabled={aiSummaryState.status === 'loading'}
+              className="btn-secondary"
+              style={{ minHeight: 36 }}
+            >
+              {aiSummaryState.status === 'loading' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+              <span>{aiSummaryState.status === 'done' ? 'Regenerate' : 'Generate AI Summary'}</span>
+            </button>
           </div>
+
+          {aiSummaryState.status === 'done' && (
+            <div style={{ marginBottom: 10 }}>
+              <span className={`badge ${aiSummaryState.source === 'rules' || aiSummaryState.source === 'rules-fallback' ? 'badge-warning' : 'badge-success'}`}>
+                {aiSummaryState.source === 'rules' || aiSummaryState.source === 'rules-fallback'
+                  ? '⚠ Basic mode (AI unavailable) — Deterministic fallback'
+                  : `✓ AI-Generated (${aiSummaryState.source})`}
+              </span>
+            </div>
+          )}
+
+          {aiSummaryState.status === 'done' && aiSummaryState.markdown ? (
+            <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.9rem', color: 'var(--text-secondary)', background: 'var(--glass-bg)', borderRadius: 10, padding: 14 }}>
+              {aiSummaryState.markdown}
+            </div>
+          ) : summary ? (
+            <div style={{ padding: 14, borderRadius: 10, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+              <span className="badge badge-neutral" style={{ marginBottom: 8 }}>Deterministic Summary</span>
+              <p style={{ fontSize: '0.9rem', margin: 0, color: 'var(--text-secondary)' }}>{summary.spokenSummaryText}</p>
+            </div>
+          ) : null}
+
+          {aiSummaryState.status === 'error' && (
+            <div style={{ color: '#dc2626', fontSize: '0.88rem', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <AlertTriangle size={15} /> {aiSummaryState.message}
+            </div>
+          )}
         </div>
       )}
     </div>

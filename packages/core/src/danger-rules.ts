@@ -1,11 +1,12 @@
 /**
- * Rule-based danger sign detection from official MoHFW documents:
+ * Multilingual Rule-based danger sign detection from official MoHFW documents:
  * 1. Maternal: GoI Recommended Casesheets for Labour Room & Obstetric Register (Dakshata)
  *    Source: https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf
  * 2. Newborn: MoHFW Home Based Care for Young Child (HBYC/HBNC) Job Aid for ASHA
  *    Source: https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf
  *
- * Rules only - never AI diagnosis, never medication or treatment advice.
+ * Rules only across 5 Indian languages + English: Hindi, Kannada, Tamil, Telugu, Malayalam, English.
+ * Strictly checks negation (e.g. "bukhar nahi hai" / "jwara illa" will NOT trigger fever).
  */
 
 import { DangerFlag } from './types.js';
@@ -26,45 +27,50 @@ export const DANGER_RULES: DangerSignRule[] = [
   {
     id: 'MAT_VAGINAL_BLEEDING',
     category: 'maternal',
-    title: 'Vaginal bleeding / Khoon aana',
+    title: 'Vaginal bleeding / Khoon aana / Rakthasrava',
     sourceUrl: 'https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf',
-    keywords: ['bleeding', 'khoon', 'raktasrav', 'blood flow', 'spotting'],
+    keywords: ['bleeding', 'khoon', 'raktasrav', 'rakthasrava', 'rathapokku', 'రక్తస్రావం', 'இரத்தப்போக்கு', 'രക്തസ്രാവം'],
     patterns: [
-      /(vaginal\s+bleeding|khoon\s+aa\s+raha|khoon\s+gir\s+raha|heavy\s+bleeding|bleeding\s+ho\s+rahi|raktasrav)/i,
-      /(bleeding|khoon\s+ka\s+bahav)/i
+      /(vaginal\s+bleeding|heavy\s+bleeding|bleeding\s+ho\s+rahi|khoon\s+aa\s+raha|khoon\s+gir|raktasrav|खून)/i,
+      /(rakthasrava|raktha\s+hoguttide|ರಕ್ತಸ್ರಾವ|రక్తస్రావం|rathapokku|ratham\s+varugirathu|இரத்தப்போக்கு|rakthasravam|രക്തസ്രാവം)/i,
+      /(bleeding|khoon)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer immediately for maternal hemorrhage risk.'
   },
   {
     id: 'MAT_HIGH_FEVER',
     category: 'maternal',
-    title: 'High fever / Tez bukhar',
+    title: 'High fever / Tez bukhar / Tivra jwara',
     sourceUrl: 'https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf',
-    keywords: ['tez bukhar', 'high fever', 'bahut bukhar', '102 fever', '103 fever', 'chills'],
+    keywords: ['high fever', 'tez bukhar', 'tivra jwara', 'adhiga kaichal', 'teevra jwaram', 'theevra pani'],
     patterns: [
-      /(tez\s+bukhar|high\s+fever|bahut\s+tez\s+bukhar|10[2-5](\.\d+)?\s*(degree|f)?)/i
+      /(tez\s+bukhar|high\s+fever|bahut\s+tez\s+bukhar|तेज़\s+बुखार|10[2-5](\.\d+)?\s*(degree|f)?)/i,
+      /(tivra\s+jwara|tumba\s+jwara|ತೀವ್ರ\s+ಜ್ವರ|athi\s+kaichal|adhiga\s+kaichal|அதிக\s+காய்ச்சல்)/i,
+      /(teevra\s+jwaram|ekkuva\s+jwaram|తీవ్ర\s+జ్వరం|kaduutha\s+pani|theevra\s+pani|കടുത്ത\s+പനി)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer for suspected maternal infection or sepsis.'
   },
   {
     id: 'MAT_SEVERE_HEADACHE_BLURRED_VISION',
     category: 'maternal',
-    title: 'Severe headache or blurred vision / Tez sar dard, dhundhla dikhna',
+    title: 'Severe headache or blurred vision',
     sourceUrl: 'https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf',
-    keywords: ['sar dard', 'headache', 'dhundhla', 'blurred vision', 'aankhon ke aage andhera'],
+    keywords: ['headache', 'sar dard', 'blurred vision', 'tale novu', 'thalaivali', 'tala noppi'],
     patterns: [
-      /(tez\s+sar\s+dard|severe\s+headache|bahut\s+sar\s+dard|dhundhla\s+dikh|blurred\s+vision|andhera\s+chha\s+raha)/i
+      /(tez\s+sar\s+dard|severe\s+headache|dhundhla\s+dikh|blurred\s+vision|सिर\s+दर्द)/i,
+      /(tivra\s+tale\s+novu|tale\s+novu|ತಲೆನೋವು|kaduina\s+thalaivali|பார்வை\s+மங்கல்)/i,
+      /(teevra\s+tala\s+noppi|తలనొప్పి|kaduutha\s+thalavedana|തലവേദന)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer for suspected severe pre-eclampsia.'
   },
   {
     id: 'MAT_CONVULSIONS',
     category: 'maternal',
-    title: 'Convulsions or fits / Daure ya jhatke aana',
+    title: 'Convulsions or fits / Daure / Jhatke',
     sourceUrl: 'https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf',
-    keywords: ['daura', 'daure', 'fits', 'convulsions', 'jhatka', 'jhatke', 'seizure'],
+    keywords: ['daura', 'daure', 'fits', 'convulsions', 'jhatka', 'valippu', 'moorcha'],
     patterns: [
-      /(daura|daure|fits|convulsions|jhatke|jhatka|mirgi|seizures)/i
+      /(daura|daure|fits|convulsions|jhatke|jhatka|दौरे|ಫಿಟ್ಸ್|valippu|வலிப்பு|moorcha|మూర్ఛ|ഫിറ്റ്സ്)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer immediately for eclampsia emergency.'
   },
@@ -73,9 +79,10 @@ export const DANGER_RULES: DangerSignRule[] = [
     category: 'maternal',
     title: 'Premature rupture of membranes / Paani chhootna',
     sourceUrl: 'https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf',
-    keywords: ['paani chhoota', 'water broken', 'fluid leaking', 'paani nikal raha'],
+    keywords: ['water broke', 'paani chhoota', 'fluid leak', 'panikkudam', 'neellu povadam'],
     patterns: [
-      /(paani\s+chhoot|water\s+broke|fluid\s+leak|leaking\s+fluid|paani\s+nikal\s+raha)/i
+      /(paani\s+chhoot|water\s+broke|fluid\s+leak|पानी\s+छूटना|neeru\s+hoguttide|ನೀರು\s+ಸೋರುವಿಕೆ)/i,
+      /(panikkudam|பனிக்குடம்|neellu\s+povadam|నీళ్లు\s+పోవడం|vellam\s+pokal|വെള്ളം\s+പോകൽ)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer for premature membrane rupture.'
   },
@@ -86,42 +93,52 @@ export const DANGER_RULES: DangerSignRule[] = [
     category: 'newborn',
     title: 'Not able to feed / Doodh nahi pee raha',
     sourceUrl: 'https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf',
-    keywords: ['doodh nahi pi raha', 'not feeding', 'unable to feed', 'feed nahi le raha', 'doodh nahi chhod'],
+    keywords: ['not feeding', 'doodh nahi pi raha', 'haalu kudiyuttilla', 'paal kudikkavillai', 'paalu taagadam ledu', 'paal kudikkunnilla'],
     patterns: [
-      /(doodh\s+nahi\s+p[ie]|feed\s+nahi|not\s+able\s+to\s+feed|not\s+feeding|unable\s+to\s+suck)/i
+      /(doodh\s+nahi\s+p[ie]|feed\s+nahi|not\s+able\s+to\s+feed|not\s+feeding|दूध\s+नहीं\s+पी\s+रहा)/i,
+      /(haalu\s+kudiyuttilla|haalu\s+kudiyala|ಹಾಲು\s+ಕುಡಿಯುತ್ತಿಲ್ಲ)/i,
+      /(paal\s+kudikkavillai|paal\s+kudippathillai|பால்\s+குடிக்கவில்லை)/i,
+      /(paalu\s+taagadam\s+ledu|paalu\s+taagatam\s+ledu|పాలు\s+తాగడం\s+లేదు)/i,
+      /(paal\s+kudikkunnilla|പാൽ\s+കുടിക്കുന്നില്ല)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer immediately for inability to feed in newborn.'
   },
   {
     id: 'NB_WEAK_CRY',
     category: 'newborn',
-    title: 'Weak cry or limp / Kamzor rona ya dheela padna',
+    title: 'Weak cry or limp / Kamzor rona',
     sourceUrl: 'https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf',
-    keywords: ['kamzor ro raha', 'weak cry', 'dheela', 'limp', 'koi harkat nahi', 'sust'],
+    keywords: ['weak cry', 'kamzor ro raha', 'aluttilla', 'azhavillai', 'edavadam ledu', 'karayunnilla'],
     patterns: [
-      /(kamzor\s+ro|weak\s+cry|dheela\s+pad|limp|no\s+cry|harkat\s+kam|bahut\s+sust|lethargic)/i
+      /(kamzor\s+ro|weak\s+cry|dheela\s+pad|limp|no\s+cry|bahut\s+sust|कमज़ोर\s+रोना)/i,
+      /(aluttilla|susthu|ಅಳುತ್ತಿಲ್ಲ|azhavillai|soorvu|அழவில்லை)/i,
+      /(edavadam\s+ledu|neerasam|ఏడవడం\s+లేదు|karayunnilla|thalarnnu|കരയുന്നില്ല)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer for severe newborn lethargy or weak cry.'
   },
   {
     id: 'NB_FAST_BREATHING',
     category: 'newborn',
-    title: 'Fast or difficult breathing / Tez saans chalna ya pasli chalna',
+    title: 'Fast or difficult breathing / Pasli chalna',
     sourceUrl: 'https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf',
-    keywords: ['tez saans', 'fast breathing', 'pasli chal rahi', 'chest indrawing', 'saans lene me takleef'],
+    keywords: ['fast breathing', 'tez saans', 'veegada usirata', 'vegamana moochu', 'veeganga shvasa'],
     patterns: [
-      /(tez\s+saans|fast\s+breathing|pasli\s+chal|chest\s+indrawing|grunting|saans\s+phool)/i
+      /(tez\s+saans|fast\s+breathing|pasli\s+chal|chest\s+indrawing|तेज़\s+सांस)/i,
+      /(veegada\s+usirata|ವೇಗದ\s+ಉಸಿರಾಟ|vegamana\s+moochu|வேகமான\s+மூச்சு)/i,
+      /(veeganga\s+shvasa|వేగంగా\s+శ్వాస|veegathilulla\s+shwasam|വേഗത്തിലുള്ള\s+ശ്വാസം)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer immediately for acute respiratory distress.'
   },
   {
     id: 'NB_TEMP_ABNORMAL',
     category: 'newborn',
-    title: 'Feels abnormally hot or cold / Sharir thanda ya bahut garm',
+    title: 'Feels abnormally hot or cold / Sharir thanda',
     sourceUrl: 'https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf',
-    keywords: ['sharir thanda', 'cold body', 'hypothermia', 'bahut garm', 'high fever'],
+    keywords: ['body cold', 'sharir thanda', 'deha thannagide', 'udal kulirnthu', 'shareeram challaga'],
     patterns: [
-      /(sharir\s+thanda|body\s+cold|feels\s+cold|thanda\s+pad\s+gaya|bahut\s+garm|hyperthermia)/i
+      /(sharir\s+thanda|body\s+cold|feels\s+cold|thanda\s+pad|शरीर\s+ठंडा)/i,
+      /(deha\s+thannagide|ದೇಹ\s+ತಣ್ಣಗಾಗಿದೆ|udal\s+kulirnthu|உடல்\s+குளிர்ந்து)/i,
+      /(shareeram\s+challaga|శరీరం\s+చల్లగా|shareeram\s+thanuthu|ശരീരം\s+തണുത്തു)/i
     ],
     guidanceText: 'Per MoHFW guidance, warm the newborn skin-to-skin (KMC) and inform the ANM or refer.'
   },
@@ -130,19 +147,15 @@ export const DANGER_RULES: DangerSignRule[] = [
     category: 'newborn',
     title: 'Yellow palms or soles / Hatheli aur talwe peele',
     sourceUrl: 'https://hbnc-hbyc.mohfw.gov.in/assets/document/English-Job%20Aid%20for%20ASHA%20on%20HBYC.pdf',
-    keywords: ['hatheli peeli', 'yellow palms', 'yellow soles', 'talwe peele', 'peeliya gehra'],
+    keywords: ['yellow palms', 'yellow soles', 'peele talwe', 'haladi', 'manjal', 'pasupu'],
     patterns: [
-      /(hatheli.*peel|talw.*peel|yellow\s+palm|yellow\s+sole|deep\s+jaundice|peeliya\s+bahut\s+zyada)/i
+      /(hatheli.*peel|talw.*peel|yellow\s+palm|yellow\s+sole|deep\s+jaundice|हथेली\s+पीली)/i,
+      /(haladi|ಅಂಗೈ\s+ಹಳದಿ|manjal|உள்ளங்கை\s+மஞ்சள்|pasupu|అరచేయి\s+పసుపు|manja|ഉള്ളംകൈ\s+മഞ്ഞ)/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer for severe pathological neonatal jaundice.'
   }
 ];
 
-/**
- * Scan a transcript segment for danger signs.
- * Strictly respects negation: e.g. "bukhar nahi hai" will NOT trigger high fever.
- * Innate negatives like "doodh nahi pi raha" WILL trigger not feeding.
- */
 export function detectDangerSigns(segmentText: string, baseOffset: number = 0): DangerFlag[] {
   const flags: DangerFlag[] = [];
   let flagCounter = 1;
@@ -155,14 +168,14 @@ export function detectDangerSigns(segmentText: string, baseOffset: number = 0): 
         const matchStart = baseOffset + match.index;
         const matchEnd = matchStart + matchedStr.length;
 
-        // Check negation in the surrounding clause
+        // Check surrounding negation
         const clauseStart = Math.max(0, match.index - 40);
         const clauseEnd = Math.min(segmentText.length, match.index + matchedStr.length + 40);
         const clause = segmentText.substring(clauseStart, clauseEnd);
 
         const negationResult = checkSymptomNegation(clause, matchedStr);
 
-        // If negated and NOT an innate negative symptom, do NOT flag!
+        // If negated and NOT an innate negative symptom, do NOT flag
         if (negationResult.isNegated && !negationResult.isInnateNegativeSymptom) {
           continue;
         }
@@ -178,7 +191,7 @@ export function detectDangerSigns(segmentText: string, baseOffset: number = 0): 
           guidance: `Mentioned: "${matchedStr}". ${rule.guidanceText}`,
           acknowledged: false
         });
-        break; // matched this rule once for the segment
+        break;
       }
     }
   }

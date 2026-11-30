@@ -1,29 +1,82 @@
 import dotenv from 'dotenv';
-dotenv.config();
+import path from 'path';
+import fs from 'fs';
 
-import { JsonFileDataStore } from './storage.js';
-import { SarvamSTTProvider, MockSTTProvider } from './stt-service.js';
-import { HindsightService } from './hindsight-service.js';
+// Load .env from cwd or monorepo root reliably
+for (const candidate of [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), '../../.env')
+]) {
+  if (fs.existsSync(candidate)) {
+    dotenv.config({ path: candidate });
+    break;
+  }
+}
+
+import { JsonFileDataStore, IDataStore } from './storage.js';
+import { PostgresDataStore } from './db/postgres-store.js';
+import { SarvamSTTProvider, MockSTTProvider, STTProvider } from './stt-service.js';
+import { SarvamTTSService } from './tts-service.js';
+import { LLMService } from './llm-service.js';
+import { EmbeddingService } from './embedding-service.js';
+import { MemoryService } from './memory-service.js';
 import { createApp } from './app.js';
 
-const PORT = parseInt(process.env.PORT || '3000', 10);
-const DATA_DIR = process.env.DATA_DIR || './data';
-const store = new JsonFileDataStore(DATA_DIR);
+async function bootstrap() {
+  const PORT = parseInt(process.env.PORT || '3000', 10);
+  const DATA_DIR = process.env.DATA_DIR || './data';
 
-const sttProvider = process.env.SARVAM_API_KEY
-  ? new SarvamSTTProvider(process.env.SARVAM_API_KEY)
-  : new MockSTTProvider();
+  let store: IDataStore;
+  if (process.env.DATABASE_URL) {
+    const pgStore = new PostgresDataStore(process.env.DATABASE_URL);
+    try {
+      await pgStore.init();
+      store = pgStore;
+      console.log('🐘 PostgreSQL + pgvector connected and migrated');
+    } catch (err: any) {
+      console.error('⚠️ PostgreSQL connection failed, falling back to local JSON store:', err.message);
+      store = new JsonFileDataStore(DATA_DIR);
+    }
+  } else {
+    store = new JsonFileDataStore(DATA_DIR);
+  }
 
-const hindsightService = new HindsightService(
-  process.env.HINDSIGHT_BASE_URL,
-  process.env.HINDSIGHT_API_KEY
-);
+  const rawSarvamKey = process.env.SARVAM_API_KEY?.trim();
+  const hasSarvamKey = Boolean(rawSarvamKey && !rawSarvamKey.includes('your_'));
+  const sttMode = (process.env.STT_PROVIDER || (hasSarvamKey ? 'sarvam' : 'mock')).toLowerCase();
 
-const app = createApp(store, sttProvider, hindsightService);
+  let sttProvider: STTProvider;
+  if (sttMode === 'sarvam' && hasSarvamKey && rawSarvamKey) {
+    sttProvider = new SarvamSTTProvider(rawSarvamKey);
+  } else if (process.env.NODE_ENV === 'production' && sttMode === 'sarvam') {
+    // In production, never silently fall back to MockSTTProvider
+    sttProvider = new SarvamSTTProvider('');
+  } else {
+    sttProvider = new MockSTTProvider();
+  }
 
-app.listen(PORT, () => {
-  console.log(`🌿 Bolbahi server running on port ${PORT}`);
-  console.log(`📦 Data storage: ${DATA_DIR}`);
-  console.log(`🎙️ STT Provider: ${process.env.SARVAM_API_KEY ? 'Sarvam AI' : 'Mock / Browser Fallback'}`);
-  console.log(`🧠 Extractor: ${process.env.EXTRACTOR || 'rules'} (deterministic rules active)`);
+  const ttsService = new SarvamTTSService(rawSarvamKey);
+  const llmService = new LLMService();
+  const embeddingService = new EmbeddingService();
+  const memoryService = new MemoryService(store, embeddingService);
+
+  const app = createApp(store, sttProvider, {
+    ttsService,
+    llmService,
+    embeddingService,
+    memoryService
+  });
+
+  app.listen(PORT, () => {
+    console.log(`🌿 BolBahi server running on port ${PORT}`);
+    console.log(`📦 Storage: ${store.isPostgres ? 'PostgreSQL + pgvector' : `Local JSON (${DATA_DIR})`}`);
+    console.log(`🎙️ STT Provider: ${sttProvider.name === 'sarvam' ? 'Sarvam AI (saaras:v3)' : 'Mock STT (dev/test)'}`);
+    console.log(`🔊 TTS Provider: ${ttsService.isConfigured() ? 'Sarvam AI (bulbul)' : 'Browser SpeechSynthesis fallback'}`);
+    console.log(`🧠 LLM Providers configured: ${llmService.getConfiguredProviders().map((p) => p.provider).join(', ') || 'None (deterministic rules)'}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('Fatal startup error:', err);
+  process.exit(1);
 });

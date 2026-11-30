@@ -1,10 +1,13 @@
 export type BeneficiaryType = 'pregnant_woman' | 'newborn' | 'child';
 
+export type FieldProvenance = 'stated' | 'ai_interpreted' | 'missing' | 'conflicting';
+
 export interface FieldEvidence<T = string> {
   value: T;
   offsets: [number, number]; // [start, end] in original transcript
   quote: string;
   certainty: 'explicit' | 'uncertain';
+  provenance?: FieldProvenance;
 }
 
 export interface RecordFields {
@@ -19,6 +22,12 @@ export interface RecordFields {
   temperature?: FieldEvidence<{ value: number; unit: 'F' | 'C'; raw: string }>;
   followUp?: FieldEvidence<{ text: string; relativeTime?: string }>;
   place?: FieldEvidence<string>;
+  visitDate?: FieldEvidence<string>;
+  visitPurpose?: FieldEvidence<string>;
+  serviceProvided?: FieldEvidence<string>[];
+  medicineOrSupplement?: FieldEvidence<string>[];
+  workerAction?: FieldEvidence<string>;
+  notes?: FieldEvidence<string>;
 }
 
 export type IssueSeverity = 'blocking' | 'warning';
@@ -28,6 +37,7 @@ export interface RecordIssue {
     | 'MISSING_NAME'
     | 'MISSING_TYPE'
     | 'MISSING_AGE_OR_GESTATION'
+    | 'MISSING_LOCATION'
     | 'SIMILAR_NAME'
     | 'PRONOUN_ONLY'
     | 'IMPLAUSIBLE_GESTATION'
@@ -61,18 +71,31 @@ export interface Correction {
   timestamp: string;
 }
 
+export type RecordStatus =
+  | 'captured'
+  | 'incomplete'
+  | 'awaiting_review'
+  | 'ready_for_confirmation'
+  | 'confirmed'
+  | 'draft';
+
 export interface BeneficiaryRecord {
   id: string;
   sessionId: string;
+  workerId?: string;
   segmentOffsets: [number, number];
   segmentTranscript: string;
-  status: 'draft' | 'confirmed';
+  status: RecordStatus;
   fields: RecordFields;
   dangerFlags: DangerFlag[];
   issues: RecordIssue[];
   corrections: Correction[];
+  createdAt?: string;
+  updatedAt?: string;
   confirmedAt?: string;
 }
+
+export type SupportedLanguage = 'hi' | 'kn' | 'ta' | 'te' | 'ml' | 'en' | 'hinglish';
 
 export interface ChunkProgress {
   total: number;
@@ -80,16 +103,37 @@ export interface ChunkProgress {
   failed: number;
 }
 
+export type ConversationState =
+  | 'IDLE'
+  | 'GREETING'
+  | 'SPEAKING'
+  | 'LISTENING'
+  | 'TRANSCRIBING'
+  | 'ANALYZING'
+  | 'GENERATING_FOLLOWUP'
+  | 'CONFIRMING'
+  | 'COMPLETED'
+  | 'PAUSED'
+  | 'ERROR'
+  | 'RETRY';
+
 export interface Session {
   id: string;
+  workerId?: string;
   createdAt: string;
   consentGiven: boolean;
-  language: 'hi' | 'en' | 'hinglish';
+  language: SupportedLanguage;
   transcript: string;
   chunkStatus: ChunkProgress;
   extractorUsed: 'rules' | 'llm';
   visitsMentioned?: number;
   status: 'active' | 'completed';
+  conversationState?: ConversationState;
+  history?: Array<{ role: 'user' | 'assistant'; text: string; timestamp: string }>;
+  currentQuestion?: string;
+  askedQuestions?: string[];
+  answeredQuestions?: Array<{ question: string; answer: string }>;
+  missingFieldsSummary?: string[];
 }
 
 export interface Reconciliation {
@@ -102,11 +146,18 @@ export interface Reconciliation {
 }
 
 export interface FollowUpItem {
+  id?: string;
   recordId: string;
+  sessionId?: string;
+  workerId?: string;
   beneficiaryName: string;
   note: string;
   dueText: string;
   dueDateApprox?: string;
+  dueDateIso?: string;
+  status?: 'pending' | 'completed' | 'overdue';
+  confirmedByWorker?: boolean;
+  completedAt?: string;
 }
 
 export interface DayCloseSummary {
@@ -114,7 +165,9 @@ export interface DayCloseSummary {
   date: string;
   totalVisitsMentioned?: number;
   totalRecords: number;
+  uniqueBeneficiariesCount?: number;
   confirmedCount: number;
+  incompleteCount?: number;
   openFlagsCount: number;
   openFlags: DangerFlag[];
   followUpsDue: FollowUpItem[];
@@ -124,9 +177,41 @@ export interface DayCloseSummary {
 
 export interface MemoryItem {
   id: string;
+  workerId?: string;
   kind: 'term' | 'place' | 'preference';
   text: string;
-  source: 'worker-approved' | 'hindsight-suggestion';
+  source: 'worker-approved' | 'semantic-suggestion';
   createdAt: string;
   approved: boolean;
+  similarityScore?: number;
+}
+
+export type WorkerRole = 'ASHA' | 'ANM' | 'Anganwadi';
+
+export interface WorkerProfile {
+  id: string;
+  name: string;
+  phone: string;
+  role: WorkerRole;
+  village?: string;
+  preferredLanguage: SupportedLanguage;
+  createdAt: string;
+}
+
+export interface AssistantAction {
+  type: 'extract_records' | 'save_partial' | 'confirm_record' | 'schedule_followup' | 'acknowledge_flag' | 'ask_clarification';
+  status: 'suggested' | 'attempted' | 'completed' | 'failed';
+  description: string;
+  recordId?: string;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  language: SupportedLanguage;
+  timestamp: string;
+  actions?: AssistantAction[];
+  readbackText?: string;
+  missingPrompts?: string[];
 }

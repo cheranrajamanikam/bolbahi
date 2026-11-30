@@ -34,7 +34,9 @@ export class LLMExtractor {
     }
 
     try {
-      // Call OpenAI-compatible endpoint with JSON Schema
+      // Call Gemini / OpenAI-compatible endpoint with JSON Schema
+      const baseUrl = this.config.baseUrl || 'https://generativelanguage.googleapis.com/v1beta/openai';
+      const model = this.config.model || 'gemini-4-hydrogen';
       const prompt = `You are a medical record extractor for India's frontline health workers (ASHA).
 Extract beneficiary visit details from this debrief transcript into JSON.
 Transcript:
@@ -46,14 +48,14 @@ Rules:
 2. If not explicitly mentioned, omit the field.
 3. NEVER invent or infer symptoms or advice.`;
 
-      const res = await fetch(`${this.config.baseUrl}/chat/completions`, {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${this.config.apiKey}`
         },
         body: JSON.stringify({
-          model: this.config.model || 'gpt-4o-mini',
+          model,
           messages: [{ role: 'user', content: prompt }],
           response_format: { type: 'json_object' },
           temperature: 0

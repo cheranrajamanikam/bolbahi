@@ -1,118 +1,132 @@
-# बोलबही (Bolbahi)
-> *"दिन भर की बोलें बात, रजिस्टर भरे अपने आप"* ("Speak your day, your register fills itself")
+# बोलबही (BolBahi) v1.2 — Voice-First Fieldwork Assistant for India's Frontline Health Workers
 
-**Bolbahi** is an accessible, voice-first administrative ledger application designed specifically for India's frontline healthcare workers (ASHA, ANM, and Anganwadi workers), built for the **Scaler x Wispr Flow "India Runs on Voice" Hackathon (Build for Bharat, Round 2, Healthcare Access Track)**.
+**BolBahi** is a voice-first, multilingual digital ledger and conversational fieldwork assistant built for **ASHA, ANM, and Anganwadi** workers in India. A worker speaks naturally for 2–4 minutes about their field visits, and BolBahi structures multiple visit entries, links each field to its verbatim transcript evidence, identifies missing details, reads back what it understood, saves every partial entry safely, and compiles **Aaj Ka Hisaab** (Today's Work Summary).
 
----
-
-## The Problem
-
-India has nearly **one million ASHA workers** ([arXiv:2409.10913](https://arxiv.org/html/2409.10913v1)) who deliver primary maternal and newborn care in rural villages. After spending 6 to 8 hours visiting homes, they face a grueling digital and administrative reporting burden late at night across multiple fragmented mobile apps and paper registers ([Ideas for India](https://www.ideasforindia.in/topics/productivity-innovation/is-digitalisation-a-double-edged-sword-for-workers-in-indias-public-healthcare-system) · [New Lines Magazine](https://newlinesmag.com/reportage/indias-digital-health-push-is-overworking-its-front-line-women/)).
-
-## The Solution: Aaj Ka Hisaab (Today's Accounts)
-
-Instead of typing tiny forms or wrestling with complex dropdowns after a tiring day:
-1. **Speak Once:** The worker speaks a single 2 to 4 minute spoken debrief of all home visits in natural Hindi, Hinglish, or English.
-2. **Multi-Beneficiary Segmentation:** Bolbahi segments the debrief into individual patient records without capitalisation reliance.
-3. **Verbatim Evidence Linking:** Every extracted field (name, gestation, age, symptoms, vaccinations) is strictly linked to character offsets and verbatim quotes in the transcript.
-4. **Safety-Critical Negation Handling:** Phrases like *"bukhar nahi hai"* strictly do not record a fever, while innate negative danger signs like *"doodh nahi pi raha"* trigger high-priority alerts.
-5. **Exceptions-First Review & Gating:** Records with missing mandatory fields or implausible values block confirmation until resolved. Unconfirmed drafts **never** reach the official register or export.
-6. **Spoken Corrections & Read-Back:** Workers can speak or type corrections (*"nahi, Savita, Sunita nahi"* or *"umar 14 din hai"*), listen to numbers read back in words and digits (*"14 din, chaudah din"*), and undo mistakes.
-7. **MoHFW Danger Flags:** Flags maternal and neonatal danger signs with verbatim quotes and official Government of India guidelines (*Dakshata* & *HBYC*), recording action when marked *"ANM informed"*.
-8. **Reconciliation & Day-Close Summary:** Automatically reconciles visits mentioned (*"teen ghar gaye"*) against extracted records and reads aloud the day-close summary.
+> [!IMPORTANT]
+> **Administrative Documentation Only:** BolBahi is not a medical diagnosis system, treatment recommendation engine, or replacement for official government health portals. Unconfirmed entries never appear in Officially Confirmed exports, and MoHFW danger-sign alerts always require human review.
 
 ---
 
-## Visual Identity: The "Khata" (Ledger) Aesthetic
+## 1. Architecture & Data Flow (Speak → Memory)
 
-Bolbahi intentionally rejects generic purple SaaS gradients and default AI card grids. It uses an authentic physical register design:
-- **Cream Paper Canvas:** `#FAF7F0`
-- **Deep Ink Typography:** `#1C1917` with **Noto Serif Devanagari** and **Mukta**
-- **Restrained Vermilion Accent:** `#C2410C`
-- **Ruled-Line Texture & 48px+ Touch Targets:** Built for tired eyes and mid-range smartphones in dim rural lighting.
-- **Accessibility:** Full WCAG AA contrast, High-Contrast toggle, Large-Print mode, Hindi & English toggle.
-
----
-
-## Architecture & Monorepo Structure
-
-```
-Bolbahi/
-├── packages/
-│   ├── core/      # Pure TypeScript logic: segmentation, extraction, negation,
-│   │              # danger rules, corrections, gating, reconciliation, metrics.
-│   │              # Zero I/O, 100% deterministic, 20 unit tests.
-│   ├── server/    # Node 22 + Express: Helmet, in-memory rate limiting,
-│   │              # JSON file store, STT interface, confirmation gating API.
-│   └── web/       # Vite + React 18 + TypeScript: Khata ledger UI, progressive
-│                  # transcript, audio meter, readback, responsive desktop/mobile.
-├── eval/          # 42 synthetic debrief transcripts (86 visits) + gold labels
-├── docs/          # DECISIONS.md, LIMITS.md, DEPLOY.md, DEMO_VIDEO_SCRIPT.md
-├── Dockerfile     # Single multi-stage deployable container (Node 22)
-└── docker-compose.yml
+```mermaid
+flowchart LR
+  A["Speak (Mic / Text)"] -->|"Audio chunk"| B["Sarvam STT (saaras:v3) / Browser Speech"]
+  B -->|"Transcript"| C["AI Extraction Pipeline (Gemini / OpenAI / Groq + Zod)"]
+  C -->|"Fallback if unconfigured/error"| D["Deterministic Multilingual Rules"]
+  C --> E["Structured Records (stated / ai_interpreted / missing)"]
+  D --> E
+  E -->|"Partial Save"| F["PostgreSQL + pgvector / Local JSON Store"]
+  E --> G["Review (Edit, Correct, Confirm)"]
+  G -->|"Confirmed"| F
+  F --> H["Register (All vs Confirmed)"]
+  F --> I["Aaj Ka Hisaab (IST Asia/Kolkata)"]
+  F --> J["Non-Sensitive Semantic Memory (Zero-PII)"]
 ```
 
 ---
 
-## Quick Start (Local Development)
+## 2. Tech Stack & Folder Structure
 
-### Prerequisites
-- Node.js 22+
-- npm 10+
+- **Monorepo (`npm` workspaces)**:
+  - `packages/core` (`@bolbahi/core`): Multilingual rules extractor, segmentation, negation, MoHFW danger-sign rules, issue detection, confirmation gating, reconciliation, summary, read-back, and TypeScript domain types.
+  - `packages/server` (`@bolbahi/server`): Express API, Sarvam STT/TTS clients, multi-LLM service (Gemini, OpenAI, Groq), Zod-validated AI extraction pipeline, PostgreSQL + `pgvector` store (`001_init.sql`) with local JSON fallback, worker auth (`scryptSync` + HMAC tokens), and rate limiting.
+  - `packages/web` (`@bolbahi/web`): React 18 + TypeScript + Vite frontend with Sarvam-inspired light/dark design system, Lucide icons, and responsive desktop/tablet/mobile layouts.
 
-### 1. Clone and Install
+---
+
+## 3. Feature Guide
+
+- **Speak (Conversational Assistant & State Machine)**: Press **Speak** for a spoken greeting in the selected language (`hi`, `hinglish`, `en`, `kn`, `ta`, `te`, `ml`), followed by live listening, automatic transcript-to-AI processing, spoken read-back via **Sarvam TTS** (`bulbul:v3`) or explicit **Browser SpeechSynthesis** fallback, hands-free loop continuation (`shouldContinueListening`), follow-up merging into existing records, and automatic transition to Review.
+  - **Conversation State Machine**: `IDLE → GREETING → SPEAKING → LISTENING → TRANSCRIBING → ANALYZING → GENERATING_FOLLOWUP → CONFIRMING → COMPLETED` (with `PAUSED`, `ERROR`, `RETRY`).
+- **Home (Glassy Studio)**: Frosted-glass dock sidebar, terracotta hero card with circular confirmation ring, live odometer counters, calendar & today's follow-ups, quick actions, and **Aaj Ka Hisaab**.
+- **Review**: Plain-language missing-field prompts (e.g., *"Village name is missing. Would you like to add it now?"*), verbatim transcript evidence highlighting, inline partial editing (`PATCH /api/records/:id`), natural corrections + undo, MoHFW danger-flag acknowledgement ("ANM Informed"), and strict confirmation gating (`409` if blocking fields are missing).
+- **Register**: Two clearly separated views — **All Records** (`captured`, `incomplete`, `awaiting_review`, `ready_for_confirmation`, `confirmed`) and **Officially Confirmed Records** — with search, status/date filters, sorting, evidence modal, CSV export, and print view.
+- **Aaj Ka Hisaab**: Computed strictly from saved database records in `Asia/Kolkata` (IST) local date: total visit entries, distinct named beneficiaries (no double-counting), services/medicines recorded, pending follow-ups, open danger flags, and listen/copy/export controls.
+- **Memory (PostgreSQL + pgvector)**: Stores only approved non-sensitive terminology, village/sub-centre names, and preferences with `vector(256)` similarity search, strict zero-PII rejection (blocks phone numbers, 12-digit IDs, and clinical symptoms), and an interactive **Test Memory (Write → Read → Search)** round-trip button (`POST /api/memory/roundtrip-test`).
+- **Notifications & Settings**: Centralized alerts view for danger flags, pending follow-ups, and incomplete records; Settings screen with **Load synthetic demo data** (`POST /api/demo/load`), **Clear demo data** (`DELETE /api/demo/clear`), Worker ID management, and `BOLBAHI_ACCESS_CODE` configuration.
+
+---
+
+## 4. Database Schema & Memory Separation
+
+Schema migration: [001_init.sql](packages/server/src/db/migrations/001_init.sql)
+
+1. `workers`: Frontline worker accounts (`ASHA`, `ANM`, `Anganwadi`) with salted `scrypt` PIN hashes.
+2. `sessions`: Raw debrief transcripts and metadata, isolated by `worker_id`.
+3. `records`: Protected beneficiary/visit records (`fields`, `danger_flags`, `issues`, `corrections`, `status`).
+4. `followups`: Worker-confirmed and pending follow-up tracker entries.
+5. `memory_items`: Non-sensitive vocabulary/places/preferences with `embedding vector(256)` (strictly separated from beneficiary health records).
+6. `audit_logs`: Non-PII action trail.
+
+---
+
+## 5. AI Extraction, Providers & Health Checks
+
+- **LLM Providers**: Configurable across **Google Gemini** (`gemini-4-hydrogen`), **OpenAI** (`gpt-4o-mini`), and **Groq** (`llama-3.3-70b-versatile`) with Zod schema validation, JSON repair-and-retry, timeouts, and explicit deterministic fallback labelling.
+- **Speech Providers**: **Sarvam STT** (`saaras:v3`, `codemix` for Hinglish) and **Sarvam TTS** (`bulbul:v3`). Production never silently falls back to mock STT.
+- **API Health (`GET /api/health/integrations`)**: Performs live checks across Gemini, OpenAI, Groq, Sarvam STT, Sarvam TTS, PostgreSQL, pgvector, Embeddings, Backend, Server Auth, and Frontend Connectivity (`HEALTHY`, `DEGRADED`, `UNAVAILABLE`, `NOT_CONFIGURED`).
+
+---
+
+## 6. Environment Variables
+
+| Variable | Purpose | Required |
+| :--- | :--- | :--- |
+| `PORT` | Backend HTTP port (default `3000`) | Optional |
+| `BOLBAHI_ACCESS_CODE` | API access code (`x-bolbahi-access-code`) | Recommended |
+| `BOLBAHI_AUTH_SECRET` | HMAC secret for worker session tokens | Recommended |
+| `DATABASE_URL` | PostgreSQL + pgvector connection string (falls back to `DATA_DIR` JSON if unset) | Optional |
+| `SARVAM_API_KEY` | Sarvam AI key for STT (`saaras:v3`) and TTS (`bulbul`) | Optional (Dev) / Required (Prod STT) |
+| `GEMINI_API_KEY` | Google Gemini API key | Optional |
+| `OPENAI_API_KEY` | OpenAI API key | Optional |
+| `GROQ_API_KEY` | Groq API key | Optional |
+| `EMBEDDING_PROVIDER` | `gemini`, `openai`, or `local` (default `local`) | Optional |
+
+---
+
+## 7. Commands (Install, Build, Test, Run)
+
 ```bash
-git clone https://github.com/<your-username>/Bolbahi.git
-cd Bolbahi
+# 1. Install dependencies
 npm install
-```
 
-### 2. Configure Environment
-```bash
-cp .env.example .env
-# Default development access code: bolbahi2026
-```
+# 2. Build all workspaces (core -> server -> web)
+npm run build
 
-### 3. Run the Monorepo
-```bash
-# Terminal 1: Start Server (Port 3000)
-npm run dev -w @bolbahi/server
+# 3. Typecheck all workspaces
+npm run typecheck
 
-# Terminal 2: Start Web UI (Port 5173 with proxy to 3000)
-npm run dev -w @bolbahi/web
-```
-Open `http://localhost:5173` in your browser.
-
----
-
-## Testing & Evaluation
-
-```bash
-# Run unit tests across all workspaces (32 tests passing)
+# 4. Run all automated tests
 npm test
 
-# Run synthetic evaluation harness across 42 test debriefs
-npm run eval
+# 4b. Run end-to-end smoke test (Speak -> Extraction -> Review -> Register -> Hisaab -> Memory -> Persistence)
+node scripts/smoke-test.mjs
+
+# 5. Start development servers (backend :3000 + Vite :5173)
+npm run dev
+
+# 6. Start production server (serves built web/dist + API on :3000)
+npm run build && node packages/server/dist/index.js
+
+# 7. Start with Docker (PostgreSQL + pgvector + BolBahi)
+docker compose up --build
 ```
 
-### Real Measured Benchmark Results (`eval/results/report.md`):
-- **Segmentation Accuracy:** 95.2% (40/42 sessions)
-- **Name Exact Match:** 96.6% (83/86 records)
-- **MoHFW Danger Flag Recall:** 93.2% (41/44 danger signs)
-- **Negation Handling:** 100.0% (0 false positives on negated symptoms)
-- **Processing Latency:** Median (p50) **0.19 ms**, 95th Percentile (p95) **0.55 ms**
+---
+
+## 8. 3-Minute Demo Walkthrough
+
+1. **Settings → Synthetic Demo Data**: Open **Settings** from the dock sidebar and click **Load synthetic demo data** to populate 3 tagged demo visits (Lakshmi confirmed ANC, Rohan awaiting review, Meera incomplete) + 2 follow-ups.
+2. **Home & Aaj Ka Hisaab**: Return to **Home** to view live odometer stats, the terracotta progress ring, today's follow-up calendar, and **Aaj Ka Hisaab**.
+3. **Speak (Voice Loop)**: Open **Speak**, toggle **Hands-free: ON**, and tap the circular **Speak** button (or click **Demo Visit**). Watch the state stepper advance through `LISTENING → ANALYZING → SPEAKING → CONFIRMING`, inspect the extracted record, and reply with a missing detail (e.g. village name) to see it merge into the existing record.
+4. **Review & Register**: Confirm a record in **Review**, then verify it appears under **Officially Confirmed Records** in **Register**.
+5. **Memory Round-Trip**: Open **Memory** and click **Test Memory (Write → Read → Search)** to verify live storage, embedding, and PII-safe search.
+6. **Clean Up**: In **Settings**, click **Clear demo data** to remove all `sess_demo_` records.
 
 ---
 
-## Deployment & Live Access
+## 9. Known Limitations
 
-- **Live URL:** Provide deployment link (e.g. Render / Railway / Fly.io)
-- **Health Check:** `/api/health`
-- **Default Access Code:** `bolbahi2026`
-- See [docs/DEPLOY.md](file:///c:/Users/chera/Bolbahi/docs/DEPLOY.md) for complete cloud deployment instructions.
-
----
-
-## Safety & Legal Disclaimer
-
-Bolbahi is strictly an administrative debriefing and register-filing tool. **It is NOT a diagnostic tool, symptom checker, treatment adviser, or clinical decision support system.** It does not prescribe medication, dosages, or medical diagnosis. All danger sign notifications strictly advise standard escalation: *"Per MoHFW guidance, inform the ANM or refer."*
+- **PostgreSQL / pgvector**: When `DATABASE_URL` is not configured or PostgreSQL is offline, BolBahi automatically uses `JsonFileDataStore` in `DATA_DIR` (`./data`).
+- **AI Providers**: Requires at least one valid provider key (`GEMINI_API_KEY`, `OPENAI_API_KEY`, or `GROQ_API_KEY`) for LLM extraction; otherwise BolBahi explicitly labels outputs as **"Basic mode, AI unavailable"** using the deterministic multilingual rules extractor.
