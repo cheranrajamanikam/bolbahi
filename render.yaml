@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: bolbahi
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build -w @bolbahi/core && npm run build -w @bolbahi/server && npm run build -w @bolbahi/web
+    startCommand: node packages/server/dist/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /tmp/bolbahi-data
+      - key: BOLBAHI_ACCESS_CODE
+        sync: false
+      - key: BOLBAHI_AUTH_SECRET
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: STT_PROVIDER
+        value: sarvam
+      - key: SARVAM_TTS_MODEL
+        value: bulbul:v3
+      - key: SARVAM_TTS_SPEAKER
+        value: ritu
+      - key: DEFAULT_LANGUAGE
+        value: hi-IN
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: EXTRACTOR
+        value: rules
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EMBEDDING_PROVIDER
+        value: local
+      - key: SUPPORTED_LANGUAGES
+        value: hi,hinglish,en,kn,ta,te,ml
