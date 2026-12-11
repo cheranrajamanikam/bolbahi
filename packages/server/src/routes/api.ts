@@ -26,10 +26,16 @@ import {
   extractWorkerId,
   hashPin,
   signWorkerToken,
+  signWorkspaceSessionToken,
   toPublicWorker,
+  verifyAccessCodeConstantTime,
   verifyPin,
   verifyWorkerToken
 } from '../auth-service.js';
+import {
+  isRequestWorkspaceAuthenticated,
+  WORKSPACE_SESSION_COOKIE
+} from '../middleware/auth.js';
 import { getGreetingForLanguage, processAssistantTurn } from '../assistant-service.js';
 import { runTranscriptPipeline } from '../ai-pipeline.js';
 
@@ -323,6 +329,44 @@ export function createApiRouter(
     village: z.string().max(100).optional(),
     preferredLanguage: z.enum(['hi', 'kn', 'ta', 'te', 'ml', 'en', 'hinglish']).default('hi'),
     pin: z.string().min(4).max(20)
+  });
+
+  router.get('/auth/session', (req: Request, res: Response) => {
+    const expectedCode = process.env.BOLBAHI_ACCESS_CODE;
+    res.json({
+      authenticated: isRequestWorkspaceAuthenticated(req, expectedCode),
+      authRequired: Boolean(expectedCode)
+    });
+  });
+
+  router.post('/auth/unlock', (req: Request, res: Response) => {
+    const expectedCode = process.env.BOLBAHI_ACCESS_CODE;
+    const provided = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
+
+    if (expectedCode && !verifyAccessCodeConstantTime(provided, expectedCode)) {
+      return res.status(401).json({
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Invalid BolBahi access code. Please check your workspace code and try again.'
+        }
+      });
+    }
+
+    const sessionToken = signWorkspaceSessionToken(60 * 60 * 24 * 7);
+    const isSecure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+    res.cookie(WORKSPACE_SESSION_COOKIE, sessionToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      secure: isSecure
+    });
+    res.json({ unlocked: true, expiresInSeconds: 60 * 60 * 24 * 7 });
+  });
+
+  router.post('/auth/lock', (_req: Request, res: Response) => {
+    res.clearCookie(WORKSPACE_SESSION_COOKIE, { path: '/' });
+    res.json({ unlocked: false });
   });
 
   router.post('/auth/register', async (req: Request, res: Response) => {

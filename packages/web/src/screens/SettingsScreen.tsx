@@ -3,9 +3,9 @@ import { Language } from '../i18n';
 import {
   clearDemoData,
   deleteAllData,
-  getAccessCode,
   loadDemoData,
-  setAccessCode
+  lockWorkspace,
+  unlockWorkspace
 } from '../api';
 import { WorkerProfile } from '@bolbahi/core';
 import {
@@ -31,7 +31,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDataChanged,
   onOpenAuthModal
 }) => {
-  const [accessCodeInput, setAccessCodeInput] = useState(getAccessCode());
+  const [accessCodeInput, setAccessCodeInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -80,10 +80,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   };
 
-  const handleSaveCode = (e: React.FormEvent) => {
+  const handleSaveCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAccessCode(accessCodeInput.trim());
-    setStatusMsg({ ok: true, text: 'Access code updated for API requests.' });
+    const code = accessCodeInput.trim();
+    if (!code) return;
+    setBusy('unlock');
+    setStatusMsg(null);
+    try {
+      await unlockWorkspace(code);
+      setAccessCodeInput('');
+      setStatusMsg({ ok: true, text: 'Workspace unlocked via secure session cookie.' });
+      onDataChanged();
+    } catch (err: any) {
+      setStatusMsg({ ok: false, text: err?.message || 'Invalid access code.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleLockWorkspace = async () => {
+    setBusy('lock');
+    await lockWorkspace();
+    setStatusMsg({ ok: true, text: 'Workspace session locked.' });
+    setBusy(null);
   };
 
   return (
@@ -170,11 +189,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               type="password"
               value={accessCodeInput}
               onChange={(e) => setAccessCodeInput(e.target.value)}
-              placeholder="Access code (BOLBAHI_ACCESS_CODE)"
+              placeholder="Enter workspace access code"
               aria-label="Access code"
               style={{ flex: 1, minWidth: 180 }}
             />
-            <button type="submit" className="btn-secondary">Save Code</button>
+            <button type="submit" disabled={busy !== null || !accessCodeInput.trim()} className="btn-secondary">
+              {busy === 'unlock' ? 'Verifying...' : 'Unlock Session'}
+            </button>
+            <button type="button" onClick={handleLockWorkspace} disabled={busy !== null} className="btn-ghost">
+              Lock
+            </button>
           </form>
         </section>
 

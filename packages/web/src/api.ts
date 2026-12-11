@@ -37,7 +37,11 @@ export function getAccessCode(): string {
 export function setAccessCode(code: string): void {
   memoryCode = code;
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('bolbahi_access_code', code);
+    if (code) {
+      localStorage.setItem('bolbahi_access_code', code);
+    } else {
+      localStorage.removeItem('bolbahi_access_code');
+    }
   }
 }
 
@@ -66,6 +70,28 @@ function getHeaders(customHeaders: Record<string, string> = {}): Record<string, 
   if (code) headers['x-bolbahi-access-code'] = code;
   if (token) headers['x-worker-token'] = token;
   return headers;
+}
+
+function notifyAuthRequired(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bolbahi:auth-required'));
+  }
+}
+
+async function apiFetch(path: string, init: RequestInit = {}, extraHeaders: Record<string, string> = {}): Promise<Response> {
+  const mergedHeaders = getHeaders({
+    ...(init.headers as Record<string, string> | undefined),
+    ...extraHeaders
+  });
+  const res = await fetch(`${BASE_URL}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: mergedHeaders
+  });
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    notifyAuthRequired();
+  }
+  return res;
 }
 
 /**
@@ -111,8 +137,34 @@ async function safeJson<T = any>(res: Response): Promise<T> {
 // ==========================================
 
 export async function checkHealth(): Promise<{ status: string; uptime: number; storage?: string }> {
-  const res = await fetch(`${BASE_URL}/health`);
+  const res = await apiFetch('/health');
   return safeJson(res);
+}
+
+export async function getAuthSession(): Promise<{ authenticated: boolean; authRequired: boolean }> {
+  const res = await apiFetch('/auth/session');
+  return safeJson(res);
+}
+
+export async function unlockWorkspace(accessCode: string): Promise<{ unlocked: boolean }> {
+  const res = await apiFetch('/auth/unlock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessCode })
+  });
+  const body = await safeJson<{ unlocked: boolean }>(res);
+  // Once verified and stored in the httpOnly session cookie, remove any raw code from localStorage
+  setAccessCode('');
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bolbahi:auth-unlocked'));
+  }
+  return body;
+}
+
+export async function lockWorkspace(): Promise<void> {
+  setAccessCode('');
+  await apiFetch('/auth/lock', { method: 'POST' }).catch(() => null);
+  notifyAuthRequired();
 }
 
 export async function getHealthIntegrations(): Promise<{
@@ -126,7 +178,7 @@ export async function getHealthIntegrations(): Promise<{
   }>;
   timestamp: string;
 }> {
-  const res = await fetch(`${BASE_URL}/health/integrations`);
+  const res = await apiFetch('/health/integrations');
   return safeJson(res);
 }
 
@@ -138,9 +190,9 @@ export async function registerWorker(data: {
   preferredLanguage: SupportedLanguage;
   pin: string;
 }): Promise<{ worker: WorkerProfile; token: string }> {
-  const res = await fetch(`${BASE_URL}/auth/register`, {
+  const res = await apiFetch('/auth/register', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   });
   const body = await safeJson<{ worker: WorkerProfile; token: string }>(res);
@@ -149,9 +201,9 @@ export async function registerWorker(data: {
 }
 
 export async function loginWorker(phone: string, pin: string): Promise<{ worker: WorkerProfile; token: string }> {
-  const res = await fetch(`${BASE_URL}/auth/login`, {
+  const res = await apiFetch('/auth/login', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone, pin })
   });
   const body = await safeJson<{ worker: WorkerProfile; token: string }>(res);
@@ -161,7 +213,7 @@ export async function loginWorker(phone: string, pin: string): Promise<{ worker:
 
 export async function getCurrentWorker(): Promise<WorkerProfile | null> {
   if (!getWorkerToken()) return null;
-  const res = await fetch(`${BASE_URL}/auth/me`, { headers: getHeaders() });
+  const res = await apiFetch('/auth/me');
   if (!res.ok) {
     if (res.status === 401) setWorkerToken('');
     return null;
@@ -181,9 +233,9 @@ export async function transcribeChunk(
 ): Promise<{ transcript: string; provider?: 'sarvam' | 'mock'; mode?: string; confidence?: number }> {
   const q = new URLSearchParams({ lang });
   if (mode) q.set('mode', mode);
-  const res = await fetch(`${BASE_URL}/transcribe?${q.toString()}`, {
+  const res = await apiFetch(`/transcribe?${q.toString()}`, {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': audioBlob.type || 'audio/wav' }),
+    headers: { 'Content-Type': audioBlob.type || 'audio/wav' },
     body: audioBlob
   });
   return safeJson(res);
@@ -194,11 +246,14 @@ export async function synthesizeSpeech(
   languageCode: string = 'hi-IN',
   pace: number = 1.0
 ): Promise<{ audioBase64?: string; mimeType?: string; provider: 'sarvam' | 'browser-fallback'; fallbackReason?: string }> {
-  const res = await fetch(`${BASE_URL}/tts`, {
+  const res = await apiFetch('/tts', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, languageCode, pace })
   });
+  if (res.status === 401) {
+    return safeJson(res);
+  }
   if (!res.ok) {
     return { provider: 'browser-fallback', fallbackReason: `HTTP ${res.status}` };
   }
@@ -206,9 +261,10 @@ export async function synthesizeSpeech(
 }
 
 export async function getAssistantGreeting(lang: SupportedLanguage): Promise<{ greeting: string }> {
-  const res = await fetch(`${BASE_URL}/assistant/greeting?lang=${encodeURIComponent(lang)}`, {
-    headers: getHeaders()
-  });
+  const res = await apiFetch(`/assistant/greeting?lang=${encodeURIComponent(lang)}`);
+  if (res.status === 401) {
+    return safeJson(res);
+  }
   if (!res.ok) return { greeting: 'Namaste! Tell me about your field visits today.' };
   return safeJson(res);
 }
@@ -238,9 +294,9 @@ export async function sendAssistantTurn(params: {
   const { idempotencyKey, ...body } = params;
   const extra: Record<string, string> = { 'Content-Type': 'application/json' };
   if (idempotencyKey) extra['x-idempotency-key'] = idempotencyKey;
-  const res = await fetch(`${BASE_URL}/assistant/turn`, {
+  const res = await apiFetch('/assistant/turn', {
     method: 'POST',
-    headers: getHeaders(extra),
+    headers: extra,
     body: JSON.stringify(body)
   });
   return safeJson(res);
@@ -265,9 +321,9 @@ export async function createSession(data: {
   const { idempotencyKey, ...body } = data;
   const extra: Record<string, string> = { 'Content-Type': 'application/json' };
   if (idempotencyKey) extra['x-idempotency-key'] = idempotencyKey;
-  const res = await fetch(`${BASE_URL}/sessions`, {
+  const res = await apiFetch('/sessions', {
     method: 'POST',
-    headers: getHeaders(extra),
+    headers: extra,
     body: JSON.stringify(body)
   });
   return safeJson(res);
@@ -279,12 +335,13 @@ export async function getSession(id: string): Promise<{
   reconciliation: Reconciliation;
   summary: DayCloseSummary;
 }> {
-  const res = await fetch(`${BASE_URL}/sessions/${encodeURIComponent(id)}`, { headers: getHeaders() });
+  const res = await apiFetch(`/sessions/${encodeURIComponent(id)}`);
   return safeJson(res);
 }
 
 export async function listSessions(): Promise<Session[]> {
-  const res = await fetch(`${BASE_URL}/sessions`, { headers: getHeaders() });
+  const res = await apiFetch('/sessions');
+  if (res.status === 401) return safeJson(res);
   if (!res.ok) return [];
   const body = await safeJson<Session[]>(res).catch(() => []);
   return body;
@@ -301,7 +358,10 @@ export async function listRecords(params?: {
   if (params?.status) q.set('status', params.status);
   if (params?.search) q.set('search', params.search);
   if (params?.date) q.set('date', params.date);
-  const res = await fetch(`${BASE_URL}/records?${q.toString()}`, { headers: getHeaders() });
+  const res = await apiFetch(`/records?${q.toString()}`);
+  if (res.status === 401) {
+    return safeJson(res);
+  }
   if (!res.ok) return [];
   return safeJson<BeneficiaryRecord[]>(res).catch(() => []);
 }
@@ -317,9 +377,9 @@ export async function patchRecord(
     followUp?: { text: string; relativeTime?: string };
   }
 ): Promise<{ record: BeneficiaryRecord }> {
-  const res = await fetch(`${BASE_URL}/records/${encodeURIComponent(recordId)}`, {
+  const res = await apiFetch(`/records/${encodeURIComponent(recordId)}`, {
     method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updates)
   });
   return safeJson(res);
@@ -330,18 +390,17 @@ export async function applyRecordCorrection(
   text: string,
   method: 'voice' | 'text' = 'voice'
 ): Promise<{ record: BeneficiaryRecord }> {
-  const res = await fetch(`${BASE_URL}/records/${encodeURIComponent(recordId)}/correct`, {
+  const res = await apiFetch(`/records/${encodeURIComponent(recordId)}/correct`, {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, method })
   });
   return safeJson(res);
 }
 
 export async function undoRecordCorrection(recordId: string): Promise<{ record: BeneficiaryRecord }> {
-  const res = await fetch(`${BASE_URL}/records/${encodeURIComponent(recordId)}/undo`, {
-    method: 'POST',
-    headers: getHeaders()
+  const res = await apiFetch(`/records/${encodeURIComponent(recordId)}/undo`, {
+    method: 'POST'
   });
   return safeJson(res);
 }
@@ -368,9 +427,7 @@ export interface ContinuityResult {
 }
 
 export async function getRecordContinuity(recordId: string): Promise<ContinuityResult> {
-  const res = await fetch(`${BASE_URL}/records/${encodeURIComponent(recordId)}/continuity`, {
-    headers: getHeaders()
-  });
+  const res = await apiFetch(`/records/${encodeURIComponent(recordId)}/continuity`);
   if (!res.ok) {
     return { referenceOnly: true, priorConfirmedVisits: [], outstandingFollowUps: [] };
   }
@@ -380,17 +437,14 @@ export async function getRecordContinuity(recordId: string): Promise<ContinuityR
 export async function confirmRecordApi(
   recordId: string
 ): Promise<{ success: boolean; record: BeneficiaryRecord; error?: any }> {
-  const res = await fetch(`${BASE_URL}/records/${encodeURIComponent(recordId)}/confirm`, {
-    method: 'POST',
-    headers: getHeaders()
+  const res = await apiFetch(`/records/${encodeURIComponent(recordId)}/confirm`, {
+    method: 'POST'
   });
-  // safeJson will throw on non-JSON, but 409 body is still JSON
   let data: any;
   try {
     data = await safeJson(res);
   } catch (e: any) {
     if (res.status === 409) {
-      // Try to get the body anyway for 409
       return { success: false, record: {} as BeneficiaryRecord, error: { message: e.message } };
     }
     throw e;
@@ -402,9 +456,8 @@ export async function confirmRecordApi(
 }
 
 export async function acknowledgeDangerFlag(flagId: string): Promise<{ success: boolean; record: BeneficiaryRecord }> {
-  const res = await fetch(`${BASE_URL}/flags/${encodeURIComponent(flagId)}/acknowledge`, {
-    method: 'POST',
-    headers: getHeaders()
+  const res = await apiFetch(`/flags/${encodeURIComponent(flagId)}/acknowledge`, {
+    method: 'POST'
   });
   return safeJson(res);
 }
@@ -414,30 +467,30 @@ export async function acknowledgeDangerFlag(flagId: string): Promise<{ success: 
 // ==========================================
 
 export async function getActions(): Promise<{ openDangerFlags: any[]; followUps: FollowUpItem[] }> {
-  const res = await fetch(`${BASE_URL}/actions`, { headers: getHeaders() });
+  const res = await apiFetch('/actions');
   if (!res.ok) return { openDangerFlags: [], followUps: [] };
   return safeJson(res).catch(() => ({ openDangerFlags: [], followUps: [] }));
 }
 
 export async function confirmFollowUp(id: string, dueDateIso?: string): Promise<{ followUp: FollowUpItem }> {
-  const res = await fetch(`${BASE_URL}/followups/${encodeURIComponent(id)}/confirm`, {
+  const res = await apiFetch(`/followups/${encodeURIComponent(id)}/confirm`, {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dueDateIso })
   });
   return safeJson(res);
 }
 
 export async function completeFollowUp(id: string): Promise<{ followUp: FollowUpItem }> {
-  const res = await fetch(`${BASE_URL}/followups/${encodeURIComponent(id)}/complete`, {
-    method: 'POST',
-    headers: getHeaders()
+  const res = await apiFetch(`/followups/${encodeURIComponent(id)}/complete`, {
+    method: 'POST'
   });
   return safeJson(res);
 }
 
 export async function getAajKaHisaab(date?: string): Promise<{
   date: string;
+  visitsMentioned?: number;
   totalVisitEntries: number;
   uniqueBeneficiariesCount: number;
   unnamedEntriesCount: number;
@@ -447,10 +500,18 @@ export async function getAajKaHisaab(date?: string): Promise<{
   servicesRecorded: string[];
   openDangerFlags: any[];
   pendingFollowUps: FollowUpItem[];
+  beneficiarySummaries?: Array<{
+    recordId: string;
+    name: string;
+    status: string;
+    type?: string;
+    place?: string;
+    summary: string;
+  }>;
   records: BeneficiaryRecord[];
 }> {
   const q = date ? `?date=${encodeURIComponent(date)}` : '';
-  const res = await fetch(`${BASE_URL}/aaj-ka-hisaab${q}`, { headers: getHeaders() });
+  const res = await apiFetch(`/aaj-ka-hisaab${q}`);
   return safeJson(res);
 }
 
@@ -465,9 +526,7 @@ export function getExportCsvUrl(sessionId?: string, view: 'confirmed' | 'all' = 
 export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed'): Promise<void> {
   const q = new URLSearchParams({ view });
   if (sessionId) q.set('sessionId', sessionId);
-  const res = await fetch(`${BASE_URL}/export.csv?${q.toString()}`, {
-    headers: getHeaders()
-  });
+  const res = await apiFetch(`/export.csv?${q.toString()}`);
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new ApiError(errText || `Export failed (HTTP ${res.status})`, res.status);
@@ -488,24 +547,25 @@ export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 
 // ==========================================
 
 export async function listMemory(): Promise<MemoryItem[]> {
-  const res = await fetch(`${BASE_URL}/memory`, { headers: getHeaders() });
+  const res = await apiFetch('/memory');
+  if (res.status === 401) return safeJson(res);
   if (!res.ok) return [];
   return safeJson<MemoryItem[]>(res).catch(() => []);
 }
 
 export async function addMemoryItemApi(kind: 'term' | 'place' | 'preference', text: string): Promise<MemoryItem & { duplicate?: boolean }> {
-  const res = await fetch(`${BASE_URL}/memory`, {
+  const res = await apiFetch('/memory', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ kind, text, approved: true })
   });
   return safeJson(res);
 }
 
 export async function searchMemoryApi(query: string): Promise<MemoryItem[]> {
-  const res = await fetch(`${BASE_URL}/memory/search`, {
+  const res = await apiFetch('/memory/search', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query })
   });
   if (!res.ok) return [];
@@ -519,7 +579,7 @@ export async function getMemorySuggestions(): Promise<{
   embeddingProvider: string;
   statusMessage: string;
 }> {
-  const res = await fetch(`${BASE_URL}/memory/suggestions`, { headers: getHeaders() });
+  const res = await apiFetch('/memory/suggestions');
   if (!res.ok) {
     return { suggestions: [], backend: 'local-vector', embeddingProvider: 'local', statusMessage: 'Unavailable' };
   }
@@ -529,23 +589,21 @@ export async function getMemorySuggestions(): Promise<{
 }
 
 export async function deleteMemoryItem(id: string): Promise<boolean> {
-  const res = await fetch(`${BASE_URL}/memory/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: getHeaders()
+  const res = await apiFetch(`/memory/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
   });
   return res.ok;
 }
 
 export async function deleteAllData(): Promise<boolean> {
-  const res = await fetch(`${BASE_URL}/data`, {
-    method: 'DELETE',
-    headers: getHeaders()
+  const res = await apiFetch('/data', {
+    method: 'DELETE'
   });
   return res.ok;
 }
 
 export async function getEvalReport(): Promise<{ markdown: string }> {
-  const res = await fetch(`${BASE_URL}/eval/report`, { headers: getHeaders() });
+  const res = await apiFetch('/eval/report');
   if (!res.ok) return { markdown: '# Report unavailable' };
   return safeJson(res).catch(() => ({ markdown: '# Report unavailable' }));
 }
@@ -558,9 +616,9 @@ export async function getAiSummary(sessionId: string): Promise<{
   llmError?: string;
   model?: string;
 }> {
-  const res = await fetch(`${BASE_URL}/sessions/${encodeURIComponent(sessionId)}/ai-summary`, {
+  const res = await apiFetch(`/sessions/${encodeURIComponent(sessionId)}/ai-summary`, {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' })
+    headers: { 'Content-Type': 'application/json' }
   });
   return safeJson(res);
 }
@@ -571,9 +629,9 @@ export async function runMemoryRoundtripTest(): Promise<{
   embeddingProvider: string;
   steps: Array<{ step: string; ok: boolean; detail: string }>;
 }> {
-  const res = await fetch(`${BASE_URL}/memory/roundtrip-test`, {
+  const res = await apiFetch('/memory/roundtrip-test', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' })
+    headers: { 'Content-Type': 'application/json' }
   });
   return safeJson(res);
 }
@@ -584,9 +642,9 @@ export async function loadDemoData(): Promise<{
   recordsAdded: number;
   message: string;
 }> {
-  const res = await fetch(`${BASE_URL}/demo/load`, {
+  const res = await apiFetch('/demo/load', {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' })
+    headers: { 'Content-Type': 'application/json' }
   });
   return safeJson(res);
 }
@@ -596,9 +654,8 @@ export async function clearDemoData(): Promise<{
   removedSessions: number;
   message: string;
 }> {
-  const res = await fetch(`${BASE_URL}/demo/clear`, {
-    method: 'DELETE',
-    headers: getHeaders()
+  const res = await apiFetch('/demo/clear', {
+    method: 'DELETE'
   });
   return safeJson(res);
 }

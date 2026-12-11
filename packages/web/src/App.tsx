@@ -19,7 +19,7 @@ import {
   WorkerProfile,
   WorkerRole
 } from '@bolbahi/core';
-import { ApiError, getAccessCode, getCurrentWorker, listRecords, registerWorker, loginWorker, setAccessCode, setWorkerToken } from './api';
+import { ApiError, getAuthSession, getCurrentWorker, listRecords, registerWorker, loginWorker, setWorkerToken, unlockWorkspace } from './api';
 import {
   LayoutDashboard,
   Mic,
@@ -123,6 +123,8 @@ export const App: React.FC = () => {
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [needsAccessCode, setNeedsAccessCode] = useState(false);
   const [accessPromptInput, setAccessPromptInput] = useState('');
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
 
   useEffect(() => { applyTheme(isDarkMode); }, [isDarkMode]);
   useEffect(() => { document.body.classList.toggle('large-print', isLargePrint); }, [isLargePrint]);
@@ -143,8 +145,14 @@ export const App: React.FC = () => {
 
   const refreshRecordsFromServer = useCallback(async () => {
     try {
+      const sess = await getAuthSession().catch(() => ({ authenticated: true, authRequired: false }));
+      if (sess.authRequired && !sess.authenticated) {
+        setNeedsAccessCode(true);
+        return;
+      }
       const persisted = await listRecords({ view: 'all' });
       setNeedsAccessCode(false);
+      setAccessError(null);
       setRecords(persisted);
       setPendingReviewCount(countPendingRecords(persisted));
       if (persisted.length > 0) {
@@ -158,6 +166,21 @@ export const App: React.FC = () => {
       }
     }
   }, []);
+
+  useEffect(() => {
+    const onAuthReq = () => setNeedsAccessCode(true);
+    const onAuthUnlocked = () => {
+      setNeedsAccessCode(false);
+      setAccessError(null);
+      refreshRecordsFromServer();
+    };
+    window.addEventListener('bolbahi:auth-required', onAuthReq);
+    window.addEventListener('bolbahi:auth-unlocked', onAuthUnlocked);
+    return () => {
+      window.removeEventListener('bolbahi:auth-required', onAuthReq);
+      window.removeEventListener('bolbahi:auth-unlocked', onAuthUnlocked);
+    };
+  }, [refreshRecordsFromServer]);
 
   useEffect(() => {
     refreshRecordsFromServer();
@@ -526,33 +549,78 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Access code banner if server requires BOLBAHI_ACCESS_CODE */}
+        {/* Access code unlock gate if server requires BOLBAHI_ACCESS_CODE */}
         {needsAccessCode && (
-          <div className="glass-panel" style={{ margin: '12px 24px 0', padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, borderColor: 'var(--color-warning-border)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', fontWeight: 600 }}>
-              <Key size={16} color="#E2573F" />
-              <span>Workspace access code required to unlock API requests:</span>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Unlock BolBahi Workspace"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15,23,42,0.62)',
+              backdropFilter: 'blur(6px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 600,
+              padding: 16
+            }}
+          >
+            <div className="glass-panel-strong" style={{ maxWidth: 440, width: '100%', padding: 26, borderRadius: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(226,87,63,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Key size={19} color="#E2573F" />
+                </div>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Unlock BolBahi Workspace</h2>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    Enter your workspace access code once to start a secure session cookie.
+                  </p>
+                </div>
+              </div>
+
+              {accessError && (
+                <div className="badge badge-danger" style={{ width: '100%', padding: '8px 12px', borderRadius: 8, marginBottom: 12 }}>
+                  {accessError}
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const code = accessPromptInput.trim();
+                  if (!code) return;
+                  setUnlockBusy(true);
+                  setAccessError(null);
+                  try {
+                    await unlockWorkspace(code);
+                    setAccessPromptInput('');
+                    setNeedsAccessCode(false);
+                    await refreshRecordsFromServer();
+                  } catch (err: any) {
+                    setAccessError(err?.message || 'Invalid workspace access code');
+                  } finally {
+                    setUnlockBusy(false);
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <input
+                  type="password"
+                  autoFocus
+                  value={accessPromptInput}
+                  onChange={(e) => setAccessPromptInput(e.target.value)}
+                  placeholder="Enter workspace access code"
+                  aria-label="Workspace access code"
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="submit" disabled={unlockBusy || !accessPromptInput.trim()} className="btn-primary" style={{ background: 'var(--terracotta-gradient)', border: 'none', minHeight: 40, width: '100%' }}>
+                    {unlockBusy ? 'Unlocking...' : 'Unlock Workspace'}
+                  </button>
+                </div>
+              </form>
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!accessPromptInput.trim()) return;
-                setAccessCode(accessPromptInput.trim());
-                setAccessPromptInput('');
-                refreshRecordsFromServer();
-              }}
-              style={{ display: 'flex', gap: 8 }}
-            >
-              <input
-                type="password"
-                value={accessPromptInput}
-                onChange={(e) => setAccessPromptInput(e.target.value)}
-                placeholder="Enter BOLBAHI_ACCESS_CODE"
-                aria-label="Workspace access code"
-                style={{ minWidth: 190 }}
-              />
-              <button type="submit" className="btn-primary" style={{ minHeight: 38 }}>Unlock</button>
-            </form>
           </div>
         )}
 

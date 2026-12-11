@@ -256,4 +256,46 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(contRes.body.priorConfirmedVisits[0].recordId).toBe(rec1Id);
     expect(contRes.body.outstandingFollowUps.length).toBe(1);
   });
+
+  it('12. HttpOnly workspace session cookie flow (/auth/unlock, /auth/session, /auth/lock) enforces valid/invalid/missing auth', async () => {
+    // Missing auth
+    const preSess = await request(app).get('/api/auth/session');
+    expect(preSess.status).toBe(200);
+    expect(preSess.body).toEqual({ authenticated: false, authRequired: true });
+
+    const blockedTurn = await request(app).post('/api/assistant/turn').send({ message: 'Sunita 7 mahine', language: 'hinglish', consentGiven: true });
+    expect(blockedTurn.status).toBe(401);
+
+    // Invalid access code
+    const badUnlock = await request(app).post('/api/auth/unlock').send({ accessCode: 'wrong-code-999' });
+    expect(badUnlock.status).toBe(401);
+
+    // Valid access code sets HttpOnly bolbahi_session cookie
+    const goodUnlock = await request(app).post('/api/auth/unlock').send({ accessCode });
+    expect(goodUnlock.status).toBe(200);
+    expect(goodUnlock.body.unlocked).toBe(true);
+    const setCookies = goodUnlock.headers['set-cookie'] as string[] | undefined;
+    expect(Array.isArray(setCookies) && setCookies.some((c) => c.startsWith('bolbahi_session=') && c.includes('HttpOnly'))).toBe(true);
+    const cookieHeader = (setCookies || []).find((c) => c.startsWith('bolbahi_session='))!.split(';')[0];
+
+    // Cookie unlocks session + protected routes without x-bolbahi-access-code header
+    const postSess = await request(app).get('/api/auth/session').set('Cookie', cookieHeader);
+    expect(postSess.body.authenticated).toBe(true);
+
+    const greeting = await request(app).get('/api/assistant/greeting?lang=hi').set('Cookie', cookieHeader);
+    expect(greeting.status).toBe(200);
+    expect(greeting.body.greeting).toBeTruthy();
+
+    const turn = await request(app)
+      .post('/api/assistant/turn')
+      .set('Cookie', cookieHeader)
+      .send({ message: 'Sunita Kalyanpur 7 mahine ki garbhwati hain.', language: 'hinglish', consentGiven: true });
+    expect(turn.status).toBe(200);
+    expect(turn.body.records.length).toBeGreaterThan(0);
+
+    // Lock clears cookie
+    const lockRes = await request(app).post('/api/auth/lock').set('Cookie', cookieHeader);
+    expect(lockRes.status).toBe(200);
+    expect(lockRes.body.unlocked).toBe(false);
+  });
 });
