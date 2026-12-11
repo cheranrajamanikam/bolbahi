@@ -346,6 +346,37 @@ export async function undoRecordCorrection(recordId: string): Promise<{ record: 
   return safeJson(res);
 }
 
+export interface ContinuityResult {
+  referenceOnly: boolean;
+  beneficiaryName?: string;
+  priorConfirmedVisits: Array<{
+    recordId: string;
+    sessionId: string;
+    confirmedAt?: string;
+    place?: string;
+    beneficiaryType?: string;
+    detail?: string;
+    visitPurpose?: string;
+  }>;
+  outstandingFollowUps: Array<{
+    id: string;
+    recordId: string;
+    note: string;
+    dueText: string;
+    confirmedByWorker: boolean;
+  }>;
+}
+
+export async function getRecordContinuity(recordId: string): Promise<ContinuityResult> {
+  const res = await fetch(`${BASE_URL}/records/${encodeURIComponent(recordId)}/continuity`, {
+    headers: getHeaders()
+  });
+  if (!res.ok) {
+    return { referenceOnly: true, priorConfirmedVisits: [], outstandingFollowUps: [] };
+  }
+  return safeJson(res);
+}
+
 export async function confirmRecordApi(
   recordId: string
 ): Promise<{ success: boolean; record: BeneficiaryRecord; error?: any }> {

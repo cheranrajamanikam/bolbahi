@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Language, translations } from '../i18n';
 import {
   acknowledgeDangerFlag,
   applyRecordCorrection,
   confirmRecordApi,
+  ContinuityResult,
+  getRecordContinuity,
   patchRecord,
   synthesizeSpeech,
   undoRecordCorrection
@@ -11,8 +13,11 @@ import {
 import {
   BeneficiaryRecord,
   BeneficiaryType,
+  classifyRecordFieldIntegrity,
+  FieldIntegrityStatus,
   formatFriendlyIssue,
-  formatRecordForReadback
+  formatRecordForReadback,
+  Reconciliation
 } from '@bolbahi/core';
 import {
   Volume2,
@@ -26,22 +31,33 @@ import {
   ArrowRight,
   Edit3,
   Save,
-  Clock
+  Clock,
+  History
 } from 'lucide-react';
 
 interface ReviewScreenProps {
   lang: Language;
   transcript: string;
   records: BeneficiaryRecord[];
+  reconciliation?: Reconciliation | null;
   onRecordsUpdated: (updated: BeneficiaryRecord[]) => void;
   onGoToDashboard: () => void;
   onAskAssistant?: () => void;
 }
 
+const INTEGRITY_BADGE_CLASS: Record<FieldIntegrityStatus, string> = {
+  Explicit: 'badge-success',
+  'Human-confirmed': 'badge-info',
+  Uncertain: 'badge-warning',
+  Missing: 'badge-warning',
+  Conflicting: 'badge-danger'
+};
+
 export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   lang,
   transcript,
   records,
+  reconciliation,
   onRecordsUpdated,
   onGoToDashboard,
   onAskAssistant
@@ -65,6 +81,21 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [processingRecordId, setProcessingRecordId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [continuityMap, setContinuityMap] = useState<Record<string, ContinuityResult>>({});
+
+  useEffect(() => {
+    let active = true;
+    const named = records.filter((r) => r.fields.name?.value);
+    Promise.all(
+      named.map(async (r) => [r.id, await getRecordContinuity(r.id)] as const)
+    ).then((pairs) => {
+      if (!active) return;
+      const next: Record<string, ContinuityResult> = {};
+      for (const [id, data] of pairs) next[id] = data;
+      setContinuityMap(next);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [records]);
 
   const sortedRecords = [...records].sort((a, b) => {
     const aBlocking = a.issues.some((i) => i.severity === 'blocking');
@@ -265,6 +296,33 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         </div>
       )}
 
+      {reconciliation && (
+        <div className="glass-panel" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.86rem' }}>
+            <strong>Fieldwork Reconciliation:</strong>
+            {reconciliation.visitsMentioned !== undefined && (
+              <span className="badge badge-neutral">Mentioned: {reconciliation.visitsMentioned}</span>
+            )}
+            <span className="badge badge-info">Records: {reconciliation.recordsFound}</span>
+            <span className="badge badge-success">Confirmed: {reconciliation.recordsConfirmed}</span>
+            {(reconciliation.unresolvedVisitsCount ?? 0) > 0 && (
+              <span className="badge badge-warning">Unresolved visits: {reconciliation.unresolvedVisitsCount}</span>
+            )}
+            {(reconciliation.duplicateRecordIds?.length ?? 0) > 0 && (
+              <span className="badge badge-warning">Possible duplicates: {reconciliation.duplicateRecordIds!.length}</span>
+            )}
+            {(reconciliation.contradictions?.length ?? 0) > 0 && (
+              <span className="badge badge-danger">Contradictions: {reconciliation.contradictions!.length}</span>
+            )}
+          </div>
+          {reconciliation.warning && (
+            <span style={{ fontSize: '0.82rem', color: 'var(--color-warning-text)', fontWeight: 600 }}>
+              {reconciliation.warning}
+            </span>
+          )}
+        </div>
+      )}
+
       {records.length === 0 ? (
         <div className="surface-card" style={{ textAlign: 'center', padding: 48 }}>
           <Clock size={36} color="var(--text-muted)" style={{ marginBottom: 12 }} />
@@ -408,27 +466,69 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                       </div>
                     </div>
                   ) : (
-                    /* Structured Fields Grid */
-                    <div className="grid-3" style={{ gap: 10, marginBottom: 14 }}>
-                      <div
-                        onClick={() => record.fields.name?.quote && setActiveHighlightQuote(record.fields.name.quote)}
-                        style={{ padding: '10px 12px', borderRadius: 8, backgroundColor: 'var(--bg-subtle)', cursor: 'pointer' }}
-                      >
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.beneficiaryName}</div>
-                        <div style={{ fontWeight: 600 }}>{record.fields.name?.value || 'Not added yet'}</div>
+                    /* Explainable Evidence & Integrity Panel */
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+                      <div className="grid-3" style={{ gap: 10 }}>
+                        {classifyRecordFieldIntegrity(record).map((entry) => {
+                          const canHighlight = Boolean(entry.quote && entry.status !== 'Missing');
+                          return (
+                            <div
+                              key={entry.field}
+                              onClick={() => canHighlight && entry.quote && setActiveHighlightQuote(entry.quote)}
+                              title={entry.reason || (canHighlight ? 'Click to highlight supporting words in transcript' : undefined)}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: 8,
+                                backgroundColor: 'var(--bg-subtle)',
+                                cursor: canHighlight ? 'pointer' : 'default',
+                                border: entry.confirmationRequired ? '1px solid var(--color-warning-border)' : '1px solid transparent'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{entry.label}</span>
+                                <span className={`badge ${INTEGRITY_BADGE_CLASS[entry.status]}`} style={{ fontSize: '0.66rem', padding: '1px 6px' }}>
+                                  {entry.status}
+                                </span>
+                              </div>
+                              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{entry.valueDisplay}</div>
+                              {entry.quote && entry.status !== 'Missing' && (
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                                  “{entry.quote}”
+                                  {entry.offsets && entry.offsets[1] > entry.offsets[0]
+                                    ? ` [${entry.offsets[0]}..${entry.offsets[1]}]`
+                                    : ''}
+                                </div>
+                              )}
+                              {entry.confirmationRequired && (
+                                <div style={{ fontSize: '0.68rem', color: 'var(--color-warning-text)', fontWeight: 600, marginTop: 2 }}>
+                                  Confirmation required
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                      <div style={{ padding: '10px 12px', borderRadius: 8, backgroundColor: 'var(--bg-subtle)' }}>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.type}</div>
-                        <div style={{ fontWeight: 600 }}>{record.fields.beneficiaryType?.value?.replace('_', ' ') || 'Not added yet'}</div>
+                    </div>
+                  )}
+
+                  {/* Continuity Panel (prior confirmed visits & outstanding follow-ups — reference only) */}
+                  {continuityMap[record.id] &&
+                    (continuityMap[record.id].priorConfirmedVisits.length > 0 ||
+                      continuityMap[record.id].outstandingFollowUps.length > 0) && (
+                    <div style={{ padding: '10px 12px', borderRadius: 10, backgroundColor: 'var(--color-info-bg)', border: '1px solid var(--color-info-border)', marginBottom: 14, fontSize: '0.82rem' }}>
+                      <div style={{ fontWeight: 700, color: 'var(--color-info-text)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                        <History size={14} /> Prior Confirmed Continuity (Reference only — updates require worker confirmation)
                       </div>
-                      <div style={{ padding: '10px 12px', borderRadius: 8, backgroundColor: 'var(--bg-subtle)' }}>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                          {record.fields.gestation ? t.gestation : t.age}
+                      {continuityMap[record.id].priorConfirmedVisits.map((pv) => (
+                        <div key={pv.recordId} style={{ color: 'var(--text-secondary)' }}>
+                          • Confirmed visit ({pv.confirmedAt ? new Date(pv.confirmedAt).toLocaleDateString() : 'prior'}): {pv.visitPurpose || pv.beneficiaryType || 'Visit'}{pv.detail ? ` · ${pv.detail}` : ''}{pv.place ? ` · ${pv.place}` : ''} [Source: <code>{pv.recordId}</code>]
                         </div>
-                        <div style={{ fontWeight: 600 }}>
-                          {record.fields.gestation?.value.raw || record.fields.age?.value.raw || 'Not added yet'}
+                      ))}
+                      {continuityMap[record.id].outstandingFollowUps.map((fu) => (
+                        <div key={fu.id} style={{ color: 'var(--text-secondary)' }}>
+                          • Open follow-up: {fu.note} ({fu.dueText}) [Source: <code>{fu.recordId}</code>]
                         </div>
-                      </div>
+                      ))}
                     </div>
                   )}
 

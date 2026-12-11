@@ -56,14 +56,14 @@ export class RulesExtractor {
         certainty: 'explicit'
       };
     } else {
-      const namePattern = /(?:(?:naam|name|hesaru|peyar|peru|per)\s+(?:hai\s+|is\s+|aagide\s+|aagum\s+|undi\s+|aanu\s+)?([A-Za-z\u0900-\u0D7F]+)|([A-Za-z\u0900-\u0D7F]+)\s+(?:ke\s+(?:ghar|yahan|paas)|avara\s+mane|veettukku|veettil|intiki|intilo))/i;
+      const namePattern = /(?:(?:naam|name|नाम|hesaru|peyar|peru|per)\s+(?:hai\s+|है\s+|is\s+|aagide\s+|aagum\s+|undi\s+|aanu\s+)?([A-Za-z\u0900-\u0D7F]+)|([A-Za-z\u0900-\u0D7F]+)\s+(?:ke\s+(?:ghar|yahan|paas)|के\s+(?:घर|यहाँ|पास)|avara\s+mane|veettukku|veettil|intiki|intilo))/i;
       const m = segmentText.match(namePattern);
       if (m && m.index !== undefined) {
         const rawName = m[1] || m[2];
         const quote = m[0];
         const start = baseOffset + m.index;
         const lowerRaw = rawName.toLowerCase();
-        if (!['uske', 'inke', 'unke', 'avara', 'avargal', 'atanu', 'aame', 'avaru', 'pehla', 'doosra', 'modala', 'muthal'].includes(lowerRaw)) {
+        if (!['uske', 'inke', 'unke', 'avara', 'avargal', 'atanu', 'aame', 'avaru', 'pehla', 'doosra', 'पहला', 'दूसरा', 'modala', 'muthal'].includes(lowerRaw)) {
           fields.name = {
             value: rawName.charAt(0).toUpperCase() + rawName.slice(1).toLowerCase(),
             offsets: [start, start + quote.length],
@@ -95,12 +95,12 @@ export class RulesExtractor {
     // 2. Beneficiary Type (Multilingual)
     const lower = segmentText.toLowerCase();
     if (
-      lower.includes('garbhwati') || lower.includes('pregnant') || lower.includes('pregnancy') ||
+      lower.includes('garbhwati') || lower.includes('गर्भवती') || lower.includes('pregnant') || lower.includes('pregnancy') ||
       lower.includes('garbhini') || lower.includes('basuri') || lower.includes('karppini') ||
       lower.includes('karbham') || lower.includes('గర్భిణి') || lower.includes('ಗರ್ಭಿಣಿ') ||
       lower.includes('கர்ப்பிணி') || lower.includes('ഗർഭിണി') || lower.includes('anc')
     ) {
-      const match = segmentText.match(/(garbhwati|pregnant|pregnancy|garbhini|basuri|karppini|karbham|గర్భిణి|ಗರ್ಭಿಣಿ|கர்ப்பிணி|ഗർഭിണി|anc)/i);
+      const match = segmentText.match(/(garbhwati|गर्भवती|pregnant|pregnancy|garbhini|basuri|karppini|karbham|గర్భిణి|ಗರ್ಭಿಣಿ|கர்ப்பிணி|ഗർഭിണി|anc)/i);
       const quote = match ? match[0] : 'garbhwati';
       const idx = match && match.index !== undefined ? match.index : 0;
       fields.beneficiaryType = {
@@ -110,13 +110,13 @@ export class RulesExtractor {
         certainty: 'explicit'
       };
     } else if (
-      lower.includes('navjaat') || lower.includes('newborn') || lower.includes('shishu') ||
+      lower.includes('navjaat') || lower.includes('नवजात') || lower.includes('शिशु') || lower.includes('newborn') || lower.includes('shishu') ||
       lower.includes('navajatha') || lower.includes('paslam') || lower.includes('puttina bidda') ||
       lower.includes('navajathan') || lower.includes('ನವಜಾತ') || lower.includes('பிறந்த குழந்தை') ||
       lower.includes('నవజాత') || lower.includes('നവജാത') || lower.includes('baby of') ||
-      /(\d+|ondu|eradu|ondru|irandu|okati|rendu|onnu|randu|ek|do|teen)\s*(?:din|day|days|dina|நாட்கள்|రోజులు|ദിവസങ്ങൾ)/i.test(lower)
+      /(\d+|ondu|eradu|ondru|irandu|okati|rendu|onnu|randu|ek|do|teen)\s*(?:din|दिन|day|days|dina|நாட்கள்|రోజులు|ദിവസങ്ങൾ)/i.test(lower)
     ) {
-      const match = segmentText.match(/(navjaat|newborn|shishu|navajatha|paslam|puttina|navajathan|ನವಜಾತ|பிறந்த|నవజాత|നവജാത|baby\s+of)/i);
+      const match = segmentText.match(/(navjaat|नवजात|शिशु|newborn|shishu|navajatha|paslam|puttina|navajathan|ನವಜಾತ|பிறந்த|నవజాత|നവജാത|baby\s+of)/i);
       const quote = match ? match[0] : 'newborn';
       const idx = match && match.index !== undefined ? match.index : 0;
       fields.beneficiaryType = {
@@ -126,12 +126,12 @@ export class RulesExtractor {
         certainty: 'explicit'
       };
     } else if (
-      lower.includes('baccha') || lower.includes('bachha') || lower.includes('child') ||
+      lower.includes('baccha') || lower.includes('bachha') || lower.includes('बच्चा') || lower.includes('बच्ची') || lower.includes('child') ||
       lower.includes('magu') || lower.includes('kuzhanthai') || lower.includes('pilla') ||
       lower.includes('kutti') || lower.includes('ಮಗು') || lower.includes('குழந்தை') ||
       lower.includes('పిల్ల') || lower.includes('കുട്ടി')
     ) {
-      const match = segmentText.match(/(baccha|bachha|child|magu|kuzhanthai|pilla|kutti|ಮಗು|குழந்தை|పిల్ల|കുട്ടി)/i);
+      const match = segmentText.match(/(baccha|bachha|बच्चा|बच्ची|child|magu|kuzhanthai|pilla|kutti|ಮಗು|குழந்தை|పిల్ల|കുട്ടി)/i);
       const quote = match ? match[0] : 'child';
       const idx = match && match.index !== undefined ? match.index : 0;
       fields.beneficiaryType = {
@@ -143,12 +143,12 @@ export class RulesExtractor {
     }
 
     // 3. Gestation (Multilingual)
-    const gestMatch = segmentText.match(/(\d+|[A-Za-z\u0900-\u0D7F]+)\s*(?:mahina|mahine|month|months|hafte|week|weeks|tingalu|ತಿಂಗಳು|ವಾರ|vaara|மாதங்கள்|மாதம்|வாரங்கள்|నెలలు|వారం|മാസങ്ങൾ|ആഴ്ചകൾ)/i);
+    const gestMatch = segmentText.match(/(\d+|[A-Za-z\u0900-\u0D7F]+)\s*(?:mahina|mahine|महीना|महीने|month|months|hafte|हफ्ते|week|weeks|tingalu|ತಿಂಗಳು|ವಾರ|vaara|மாதங்கள்|மாதம்|வாரங்கள்|నెలలు|వారం|മാസങ്ങൾ|ആഴ്ചകൾ)/i);
     if (gestMatch && gestMatch.index !== undefined) {
       const numVal = parseNumberWordOrDigit(gestMatch[1]);
       if (numVal !== null) {
         const rawUnit = gestMatch[0].toLowerCase();
-        const isWeeks = rawUnit.includes('haft') || rawUnit.includes('week') || rawUnit.includes('vaara') || rawUnit.includes('ವಾರ') || rawUnit.includes('வார') || rawUnit.includes('వారం') || rawUnit.includes('ആഴ്ച');
+        const isWeeks = rawUnit.includes('haft') || rawUnit.includes('हफ्त') || rawUnit.includes('week') || rawUnit.includes('vaara') || rawUnit.includes('ವಾರ') || rawUnit.includes('வார') || rawUnit.includes('వారం') || rawUnit.includes('ആഴ്ച');
         const unit: 'weeks' | 'months' = isWeeks ? 'weeks' : 'months';
         const start = baseOffset + gestMatch.index;
         fields.gestation = {
@@ -161,7 +161,7 @@ export class RulesExtractor {
     }
 
     // 4. Age (Multilingual)
-    const ageMatch = segmentText.match(/(\d+|[A-Za-z\u0900-\u0D7F]+)\s*(?:din|day|days|hafte|week|weeks|mahina|mahine|month|months|saal|year|years|dina|ತಿಂಗಳು|ವರ್ಷ|varsha|நாட்கள்|மாதங்கள்|வருடங்கள்|రోజులు|నెలలు|సంవత్సరాలు|ദിവസങ്ങൾ|മാസങ്ങൾ|വർഷങ്ങൾ)/i);
+    const ageMatch = segmentText.match(/(\d+|[A-Za-z\u0900-\u0D7F]+)\s*(?:din|दिन|day|days|hafte|हफ्ते|week|weeks|mahina|mahine|महीने|month|months|saal|साल|year|years|dina|ತಿಂಗಳು|ವರ್ಷ|varsha|நாட்கள்|மாதங்கள்|வருடங்கள்|రోజులు|నెలలు|సంవత్సరాలు|ദിവസങ്ങൾ|മാസങ്ങൾ|വർഷങ്ങൾ)/i);
     if (ageMatch && ageMatch.index !== undefined) {
       const ageStr = ageMatch[0];
       if (!fields.gestation || fields.gestation.quote !== ageStr) {
@@ -169,10 +169,10 @@ export class RulesExtractor {
         if (numVal !== null) {
           const rawUnit = ageStr.toLowerCase();
           let unit: 'days' | 'weeks' | 'months' | 'years' = 'days';
-          if (rawUnit.includes('din') || rawUnit.includes('day') || rawUnit.includes('dina') || rawUnit.includes('நாட்') || rawUnit.includes('రోజు') || rawUnit.includes('ദിവ')) unit = 'days';
-          else if (rawUnit.includes('haft') || rawUnit.includes('week') || rawUnit.includes('vaara') || rawUnit.includes('ವಾರ') || rawUnit.includes('வார') || rawUnit.includes('వారం')) unit = 'weeks';
-          else if (rawUnit.includes('mahin') || rawUnit.includes('month') || rawUnit.includes('tingal') || rawUnit.includes('ತಿಂಗಳು') || rawUnit.includes('மாத') || rawUnit.includes('నెల') || rawUnit.includes('മാസ')) unit = 'months';
-          else if (rawUnit.includes('saal') || rawUnit.includes('year') || rawUnit.includes('varsh') || rawUnit.includes('ವರ್ಷ') || rawUnit.includes('வருட') || rawUnit.includes('సంవత్స') || rawUnit.includes('വർഷ')) unit = 'years';
+          if (rawUnit.includes('din') || rawUnit.includes('दिन') || rawUnit.includes('day') || rawUnit.includes('dina') || rawUnit.includes('நாட்') || rawUnit.includes('రోజు') || rawUnit.includes('ദിവ')) unit = 'days';
+          else if (rawUnit.includes('haft') || rawUnit.includes('हफ्त') || rawUnit.includes('week') || rawUnit.includes('vaara') || rawUnit.includes('ವಾರ') || rawUnit.includes('வார') || rawUnit.includes('వారం')) unit = 'weeks';
+          else if (rawUnit.includes('mahin') || rawUnit.includes('महीन') || rawUnit.includes('month') || rawUnit.includes('tingal') || rawUnit.includes('ತಿಂಗಳು') || rawUnit.includes('மாத') || rawUnit.includes('నెల') || rawUnit.includes('മാസ')) unit = 'months';
+          else if (rawUnit.includes('saal') || rawUnit.includes('साल') || rawUnit.includes('year') || rawUnit.includes('varsh') || rawUnit.includes('ವರ್ಷ') || rawUnit.includes('வருட') || rawUnit.includes('సంవత్స') || rawUnit.includes('വർഷ')) unit = 'years';
 
           const start = baseOffset + ageMatch.index;
           fields.age = {
@@ -278,8 +278,8 @@ export class RulesExtractor {
         const clauseEnd = Math.min(segmentText.length, idx + vax.length + 35);
         const clause = segmentText.substring(clauseStart, clauseEnd).toLowerCase();
 
-        const isGiven = clause.includes('diya') || clause.includes('lagaya') || clause.includes('kottu') || clause.includes('kuduthathu') || clause.includes('ichamu') || clause.includes('nalki') || clause.includes('given');
         const isPlanned = clause.includes('dena hai') || clause.includes('lagna') || clause.includes('kodabeku') || clause.includes('thara vendum') || clause.includes('ivvali') || clause.includes('kodukkanam') || clause.includes('due');
+        const _isGiven = clause.includes('diya') || clause.includes('lagaya') || clause.includes('kottu') || clause.includes('kuduthathu') || clause.includes('ichamu') || clause.includes('nalki') || clause.includes('given');
 
         const quote = segmentText.substring(idx, idx + vax.length);
         const start = baseOffset + idx;
@@ -325,7 +325,7 @@ export class RulesExtractor {
     }
 
     // 8b. Village / Location (only when explicitly mentioned)
-    const placeMatch = segmentText.match(/(?:village|gaon|gram|halli|ooru|gramam|sub-?centre|phc|awc)\s+([A-Za-z\u0900-\u0D7F]+)|([A-Za-z\u0900-\u0D7F]+)\s+(?:gaon|village|halli|gramam|sub-?centre)/i);
+    const placeMatch = segmentText.match(/(?:village|gaon|gram|halli|ooru|gramam|गांव|ಗ್ರಾಮ|கிராமம்|గ్రామం|ഗ്രാമം|sub-?centre|phc|awc)\s+([A-Za-z\u0900-\u0D7F]+)|([A-Za-z\u0900-\u0D7F]+)\s+(?:gaon|village|halli|gramam|गांव|ಗ್ರಾಮ|கிராமம்|గ్రామం|ഗ്രാമം|sub-?centre)/i);
     if (placeMatch && placeMatch.index !== undefined) {
       const rawPlace = placeMatch[1] || placeMatch[2];
       if (rawPlace && !['mein', 'me', 'ka', 'ki', 'ke', 'the', 'this', 'that'].includes(rawPlace.toLowerCase())) {

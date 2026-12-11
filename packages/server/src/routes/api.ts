@@ -924,6 +924,62 @@ export function createApiRouter(
     res.json({ success: true, record: reverted });
   });
 
+  router.get('/records/:id/continuity', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
+    const record = await store.getRecord(id);
+    if (!record) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
+    }
+    const targetName = record.fields.name?.value?.trim().toLowerCase();
+    if (!targetName) {
+      return res.json({ referenceOnly: true, priorConfirmedVisits: [], outstandingFollowUps: [] });
+    }
+    const allRecords = await store.listAllRecords(workerId);
+    const priorConfirmedVisits = allRecords
+      .filter(
+        (r) =>
+          r.id !== record.id &&
+          r.status === 'confirmed' &&
+          r.fields.name?.value?.trim().toLowerCase() === targetName
+      )
+      .slice(0, 5)
+      .map((r) => ({
+        recordId: r.id,
+        sessionId: r.sessionId,
+        confirmedAt: r.confirmedAt || r.createdAt,
+        place: r.fields.place?.value,
+        beneficiaryType: r.fields.beneficiaryType?.value,
+        detail: r.fields.gestation?.value.raw || r.fields.age?.value.raw,
+        visitPurpose: r.fields.visitPurpose?.value
+      }));
+    const allFollowUps = await store.listFollowUps(workerId);
+    const outstandingFollowUps = allFollowUps
+      .filter(
+        (f) =>
+          f.status !== 'completed' &&
+          f.recordId !== record.id &&
+          f.beneficiaryName.trim().toLowerCase() === targetName
+      )
+      .map((f) => ({
+        id: f.id || f.recordId,
+        recordId: f.recordId,
+        note: f.note,
+        dueText: f.dueText,
+        confirmedByWorker: Boolean(f.confirmedByWorker)
+      }));
+
+    res.json({
+      referenceOnly: true,
+      beneficiaryName: record.fields.name?.value,
+      priorConfirmedVisits,
+      outstandingFollowUps
+    });
+  });
+
   router.post('/flags/:id/acknowledge', async (req: Request, res: Response) => {
     const flagId = extractParamId(req.params.id);
     const workerId = extractWorkerId(req);

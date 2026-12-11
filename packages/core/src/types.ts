@@ -2,6 +2,30 @@ export type BeneficiaryType = 'pregnant_woman' | 'newborn' | 'child';
 
 export type FieldProvenance = 'stated' | 'ai_interpreted' | 'missing' | 'conflicting';
 
+export type FieldIntegrityStatus =
+  | 'Explicit'
+  | 'Uncertain'
+  | 'Missing'
+  | 'Conflicting'
+  | 'Human-confirmed';
+
+export interface FieldIntegrityEntry {
+  field: string;
+  label: string;
+  valueDisplay: string;
+  status: FieldIntegrityStatus;
+  quote?: string;
+  offsets?: [number, number];
+  confirmationRequired: boolean;
+  reason?: string;
+}
+
+export interface ContradictionItem {
+  recordId: string;
+  field: string;
+  message: string;
+}
+
 export interface FieldEvidence<T = string> {
   value: T;
   offsets: [number, number]; // [start, end] in original transcript
@@ -42,7 +66,9 @@ export interface RecordIssue {
     | 'PRONOUN_ONLY'
     | 'IMPLAUSIBLE_GESTATION'
     | 'IMPLAUSIBLE_AGE'
-    | 'FUZZY_MATCH';
+    | 'FUZZY_MATCH'
+    | 'CONFLICTING_FIELDS'
+    | 'DUPLICATE_ENTRY';
   severity: IssueSeverity;
   field: string;
   message: string;
@@ -144,6 +170,12 @@ export interface Reconciliation {
   recordsIncomplete: number;
   matches: boolean;
   warning?: string;
+  unresolvedVisitsCount?: number;
+  duplicateRecordIds?: string[];
+  contradictions?: ContradictionItem[];
+  ungroundedFieldsCount?: number;
+  missingRequiredFieldsCount?: number;
+  targetedFollowUps?: string[];
 }
 
 export interface FollowUpItem {

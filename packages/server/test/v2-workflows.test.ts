@@ -238,4 +238,22 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     }
     delete process.env.RATE_LIMIT_MAX_REQUESTS;
   });
+
+  it('11. Continuity endpoint returns prior confirmed visits & open follow-ups for same beneficiary', async () => {
+    const s1 = await request(app).post('/api/sessions').set('x-bolbahi-access-code', accessCode)
+      .send({ consentGiven: true, language: 'hinglish', transcript: 'Sunita ke ghar gaye Kalyanpur gaon mein 6 mahine ki garbhwati, agle hafte follow up.' });
+    const rec1Id = s1.body.records[0].id;
+    await request(app).post(`/api/records/${rec1Id}/confirm`).set('x-bolbahi-access-code', accessCode);
+
+    const s2 = await request(app).post('/api/sessions').set('x-bolbahi-access-code', accessCode)
+      .send({ consentGiven: true, language: 'hinglish', transcript: 'Sunita ke ghar gaye Kalyanpur gaon mein 7 mahine ki garbhwati.' });
+    const rec2Id = s2.body.records[0].id;
+
+    const contRes = await request(app).get(`/api/records/${rec2Id}/continuity`).set('x-bolbahi-access-code', accessCode);
+    expect(contRes.status).toBe(200);
+    expect(contRes.body.referenceOnly).toBe(true);
+    expect(contRes.body.priorConfirmedVisits.length).toBe(1);
+    expect(contRes.body.priorConfirmedVisits[0].recordId).toBe(rec1Id);
+    expect(contRes.body.outstandingFollowUps.length).toBe(1);
+  });
 });

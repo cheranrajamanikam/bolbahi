@@ -51,6 +51,9 @@ export function formatFriendlyIssue(issue: RecordIssue): string {
       return 'The age is over 28 days — please check if this should be recorded as a child.';
     case 'SIMILAR_NAME':
       return issue.message;
+    case 'CONFLICTING_FIELDS':
+    case 'DUPLICATE_ENTRY':
+      return issue.message;
     default:
       return issue.message;
   }
@@ -148,12 +151,22 @@ export function detectRecordIssues(
     }
   }
 
-  // 4. Similar names check across other records in the session
+  // 4. Duplicate & similar names check across other records in the session
   if (record.fields.name && allSessionRecords.length > 1) {
     const currentName = record.fields.name.value.toLowerCase().trim();
+    const currentType = record.fields.beneficiaryType?.value;
     for (const other of allSessionRecords) {
       if (other.id !== record.id && other.fields.name) {
         const otherName = other.fields.name.value.toLowerCase().trim();
+        if (currentName === otherName && (!currentType || !other.fields.beneficiaryType?.value || currentType === other.fields.beneficiaryType.value)) {
+          issues.push({
+            code: 'DUPLICATE_ENTRY',
+            severity: 'warning',
+            field: 'name',
+            message: `Possible duplicate entry for "${record.fields.name.value}" in this session. Please verify or merge.`
+          });
+          break;
+        }
         if (currentName !== otherName && calculateLevenshteinDistance(currentName, otherName) <= 2) {
           issues.push({
             code: 'SIMILAR_NAME',
@@ -164,6 +177,30 @@ export function detectRecordIssues(
           break;
         }
       }
+    }
+  }
+
+  // 4b. Contradictory fields check (e.g. newborn/child with gestation, or pregnant_woman with infant age)
+  if (record.fields.beneficiaryType?.value && record.fields.gestation) {
+    const bType = record.fields.beneficiaryType.value;
+    if (bType === 'newborn' || bType === 'child') {
+      issues.push({
+        code: 'CONFLICTING_FIELDS',
+        severity: 'blocking',
+        field: 'gestation',
+        message: `Conflicting fields: beneficiary type is "${bType.replace('_', ' ')}" but gestation (${record.fields.gestation.value.raw}) was recorded.`
+      });
+    }
+  }
+  if (record.fields.beneficiaryType?.value === 'pregnant_woman' && record.fields.age) {
+    const a = record.fields.age.value;
+    if (a.unit === 'days' || a.unit === 'weeks' || a.unit === 'months' || (a.unit === 'years' && a.value < 12)) {
+      issues.push({
+        code: 'CONFLICTING_FIELDS',
+        severity: 'blocking',
+        field: 'age',
+        message: `Conflicting fields: pregnant woman has age ${a.value} ${a.unit}. Check if age belongs to a child/newborn.`
+      });
     }
   }
 

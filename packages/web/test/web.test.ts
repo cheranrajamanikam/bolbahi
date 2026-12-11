@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { translations } from '../src/i18n';
 import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
+import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 
 describe('Web App Test Suite', () => {
   it('1. Internationalization dictionary completeness', () => {
@@ -24,5 +25,20 @@ describe('Web App Test Suite', () => {
     expect(csvUrl).toContain('sessionId=sess_test');
     expect(csvUrl).not.toContain('access_code=');
     expect(csvUrl).not.toContain('custom_pin_123');
+  });
+
+  it('3. Offline queue deduplicates and preserves transcripts safely', () => {
+    const store: Record<string, string> = {};
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; }
+    };
+    const d1 = enqueueOfflineDraft({ transcript: 'Sunita ke ghar gaye.', language: 'hinglish', consentGiven: true, idempotencyKey: 'k1' });
+    const d2 = enqueueOfflineDraft({ transcript: 'Sunita ke ghar gaye.', language: 'hinglish', consentGiven: true, idempotencyKey: 'k1' });
+    expect(d2.id).toBe(d1.id);
+    expect(listOfflineDrafts().length).toBe(1);
+    removeOfflineDraft(d1.id);
+    expect(listOfflineDrafts().length).toBe(0);
   });
 });

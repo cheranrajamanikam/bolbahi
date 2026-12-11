@@ -11,6 +11,7 @@ import {
   undoLastCorrection,
   confirmRecord,
   reconcileSession,
+  classifyRecordFieldIntegrity,
   generateDayCloseSummary,
   formatRecordForReadback
 } from '../src/index.js';
@@ -250,5 +251,32 @@ describe('8. Reconciliation and Day-Close Summary', () => {
     const readback = formatRecordForReadback(rec);
     expect(readback).toContain('Laabharthi: Radha');
     expect(readback).toContain('14 din, chaudah din');
+  });
+
+  it('Fieldwork Integrity Engine classifies Explicit / Missing / Uncertain / Conflicting / Human-confirmed & detects duplicates', () => {
+    const rec1 = extractor.extract('Sunita ke ghar gaye 7 mahine garbhwati.', [0, 38], 'sess_1', 'rec_1');
+    rec1.fields.place = { value: 'Kalyanpur', offsets: [0, 0], quote: 'Kalyanpur', certainty: 'uncertain', provenance: 'ai_interpreted' };
+    rec1.issues = detectRecordIssues(rec1, [rec1]);
+
+    const integrity1 = classifyRecordFieldIntegrity(rec1);
+    expect(integrity1.find(e => e.field === 'name')?.status).toBe('Explicit');
+    expect(integrity1.find(e => e.field === 'place')?.status).toBe('Uncertain');
+    expect(integrity1.find(e => e.field === 'place')?.confirmationRequired).toBe(true);
+
+    // Contradiction: newborn with gestation
+    const recConflict = extractor.extract('Radha ka navjaat shishu 7 mahine ka hai.', [0, 41], 'sess_1', 'rec_c');
+    recConflict.fields.gestation = { value: { value: 7, unit: 'months', raw: '7 mahine' }, offsets: [24, 32], quote: '7 mahine', certainty: 'explicit' };
+    recConflict.issues = detectRecordIssues(recConflict, [recConflict]);
+    expect(recConflict.issues.some(i => i.code === 'CONFLICTING_FIELDS')).toBe(true);
+    const integrityC = classifyRecordFieldIntegrity(recConflict);
+    expect(integrityC.find(e => e.field === 'gestation')?.status).toBe('Conflicting');
+
+    // Duplicate + unresolved visits reconciliation
+    const recDup = extractor.extract('Sunita ke ghar gaye 7 mahine garbhwati.', [0, 38], 'sess_1', 'rec_2');
+    recDup.issues = detectRecordIssues(recDup, [rec1, recDup]);
+    const recon = reconcileSession([rec1, recDup], 3);
+    expect(recon.unresolvedVisitsCount).toBe(1);
+    expect(recon.duplicateRecordIds).toContain('rec_2');
+    expect(recon.ungroundedFieldsCount).toBeGreaterThanOrEqual(1);
   });
 });

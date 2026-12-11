@@ -584,6 +584,7 @@ export const App: React.FC = () => {
             lang={lang}
             transcript={transcript}
             records={records}
+            reconciliation={reconciliation}
             onRecordsUpdated={setRecords}
             onGoToDashboard={() => navigate('summary')}
             onAskAssistant={() => navigate('speak')}

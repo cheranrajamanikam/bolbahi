@@ -8,6 +8,13 @@ import {
   transcribeChunk
 } from '../api';
 import {
+  enqueueOfflineDraft,
+  listOfflineDrafts,
+  OfflineDraftItem,
+  removeOfflineDraft,
+  syncOfflineDrafts
+} from '../offlineQueue';
+import {
   AssistantMessage,
   BeneficiaryRecord,
   ConversationState,
@@ -106,6 +113,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   const [liveRecords, setLiveRecords] = useState<BeneficiaryRecord[]>([]);
   const [typedText, setTypedText] = useState('');
   const [showFullDebrief, setShowFullDebrief] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [offlineDrafts, setOfflineDrafts] = useState<OfflineDraftItem[]>(() => listOfflineDrafts());
+  const [syncingOffline, setSyncingOffline] = useState(false);
 
   const timerRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -149,7 +159,24 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   }, [selectedLanguage]);
 
   useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      if (listOfflineDrafts().length > 0) {
+        setSyncingOffline(true);
+        syncOfflineDrafts()
+          .then((res) => {
+            setOfflineDrafts(listOfflineDrafts());
+            if (res.lastSessionResult) onSessionReady(res.lastSessionResult);
+          })
+          .finally(() => setSyncingOffline(false));
+      }
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       if (timerRef.current) clearInterval(timerRef.current);
       stopMediaTracks();
       stopAudioPlayback();
@@ -438,6 +465,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       if (!submissionIdempKeyRef.current) {
         submissionIdempKeyRef.current = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       }
+      if (!isOnline) {
+        throw new Error('Failed to fetch: browser offline');
+      }
       const res = await sendAssistantTurn({
         sessionId: activeSessionId,
         message: clean,
@@ -501,10 +531,20 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       setConversationState('ERROR');
       setFailedTranscript(clean);
       const rawMsg = String(err?.message || 'Unknown error');
-      const isOffline = /Failed to fetch|NetworkError|ECONNREFUSED|HTTP 0/i.test(rawMsg);
+      const isOffline = !isOnline || /Failed to fetch|NetworkError|ECONNREFUSED|HTTP 0|offline/i.test(rawMsg);
+      if (isOffline) {
+        enqueueOfflineDraft({
+          transcript: clean,
+          language: selectedLanguage,
+          consentGiven,
+          idempotencyKey: submissionIdempKeyRef.current || undefined
+        });
+        submissionIdempKeyRef.current = '';
+        setOfflineDrafts(listOfflineDrafts());
+      }
       setErrorMsg(
         isOffline
-          ? 'Server offline or unreachable. Your transcript is preserved below — start the server and tap Retry.'
+          ? 'Offline or server unreachable. Saved transcript locally in offline draft queue (AI extraction runs when synced online).'
           : `Could not process conversation: ${rawMsg}. Your transcript is preserved below — tap Retry.`
       );
     }
@@ -696,6 +736,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
               <span>{t.consentText}</span>
             </label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+              <span className={`badge ${isOnline ? 'badge-success' : 'badge-warning'}`}>
+                {isOnline ? 'Online' : 'Offline Draft Mode'}
+              </span>
               <span className="badge badge-neutral" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{sttBadge}</span>
               {ttsNotice && <span className="badge badge-info" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{ttsNotice}</span>}
               {extractorBadge && (
@@ -901,8 +944,52 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
           </div>
         </div>
 
-        {/* Right: Live Structured Records */}
+        {/* Right: Live Structured Records + Offline Draft Queue */}
         <div style={{ flex: 0.9, minWidth: 280, display: 'flex', flexDirection: 'column', gap: 14, position: 'sticky', top: 20 }}>
+          {offlineDrafts.length > 0 && (
+            <div className="glass-panel" style={{ padding: 16, borderColor: 'var(--color-warning-border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <strong style={{ fontSize: '0.9rem' }}>Offline Draft Queue ({offlineDrafts.length})</strong>
+                <button
+                  onClick={async () => {
+                    setSyncingOffline(true);
+                    const res = await syncOfflineDrafts();
+                    setOfflineDrafts(listOfflineDrafts());
+                    setSyncingOffline(false);
+                    if (res.lastSessionResult) onSessionReady(res.lastSessionResult);
+                  }}
+                  disabled={syncingOffline || !isOnline}
+                  className="btn-primary"
+                  style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.76rem' }}
+                >
+                  {syncingOffline ? 'Syncing...' : 'Sync Now'}
+                </button>
+              </div>
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>
+                Transcripts saved locally only — AI extraction runs when synced online.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {offlineDrafts.map((d) => (
+                  <div key={d.id} style={{ padding: 8, borderRadius: 8, background: 'var(--bg-subtle)', fontSize: '0.78rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span className={`badge ${d.syncStatus === 'conflict' || d.syncStatus === 'failed' ? 'badge-danger' : 'badge-warning'}`}>
+                        {d.syncStatus}
+                      </span>
+                      <button
+                        onClick={() => { removeOfflineDraft(d.id); setOfflineDrafts(listOfflineDrafts()); }}
+                        className="btn-ghost"
+                        style={{ padding: '2px 6px', fontSize: '0.72rem' }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div style={{ marginTop: 4 }}>{d.transcript.slice(0, 90)}{d.transcript.length > 90 ? '…' : ''}</div>
+                    {d.errorMessage && <div style={{ color: 'var(--color-danger-text)', marginTop: 2 }}>{d.errorMessage}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="glass-panel" style={{ padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
