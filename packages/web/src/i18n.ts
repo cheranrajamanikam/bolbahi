@@ -118,7 +118,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     highContrast: 'उच्च कंट्रास्ट',
     accessCode: 'एक्सेस कोड',
     saveCode: 'कोड सुरक्षित करें',
-    codePlaceholder: 'bolbahi2026',
+    codePlaceholder: 'Enter access code',
 
     recordTitle: 'अपनी गृह-भेंट का हिसाब बोलें',
     recordHint: '2 से 4 मिनट में सभी घरों की जानकारी हिंदी या हिंग्लिश में बताएं।',
@@ -214,7 +214,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     highContrast: 'ಹೆಚ್ಚಿನ ಕಾಂಟ್ರಾಸ್ಟ್',
     accessCode: 'ಪ್ರವೇಶ ಕೋಡ್',
     saveCode: 'ಕೋಡ್ ಉಳಿಸಿ',
-    codePlaceholder: 'bolbahi2026',
+    codePlaceholder: 'Enter access code',
 
     recordTitle: 'ಇಂದಿನ ಮನೆ ಭೇಟಿಗಳ ಲೆಕ್ಕವನ್ನು ಮಾತನಾಡಿ',
     recordHint: '2 ರಿಂದ 4 ನಿಮಿಷಗಳಲ್ಲಿ ಎಲ್ಲಾ ಮನೆಗಳ ವಿವರಗಳನ್ನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.',
@@ -310,7 +310,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     highContrast: 'உயர் மாறுபாடு',
     accessCode: 'அணுகல் குறியீடு',
     saveCode: 'குறியீட்டைச் சேமி',
-    codePlaceholder: 'bolbahi2026',
+    codePlaceholder: 'Enter access code',
 
     recordTitle: 'இன்றைய வீட்டுப் பார்வைகளைப் பேசுங்கள்',
     recordHint: '2 முதல் 4 நிமிடங்களில் அனைத்து வீடுகளின் தகவல்களையும் தமிழில் பேசுங்கள்.',
@@ -406,7 +406,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     highContrast: 'హై కాంట్రాస్ట్',
     accessCode: 'యాక్సెస్ కోడ్',
     saveCode: 'కోడ్ భద్రపరచు',
-    codePlaceholder: 'bolbahi2026',
+    codePlaceholder: 'Enter access code',
 
     recordTitle: 'ఈరోజు గృహ సందర్శనల వివరాలు మాట్లాడండి',
     recordHint: '2 నుండి 4 నిమిషాల్లో అన్ని ఇళ్ల వివరాలను తెలుగులో చెప్పండి.',
@@ -502,7 +502,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     highContrast: 'ഹൈ കോൺട്രാസ്റ്റ്',
     accessCode: 'ആക്സസ് കോഡ്',
     saveCode: 'കോഡ് സൂക്ഷിക്കുക',
-    codePlaceholder: 'bolbahi2026',
+    codePlaceholder: 'Enter access code',
 
     recordTitle: 'ഇന്നത്തെ ഭവന സന്ദർശനങ്ങൾ പറയൂ',
     recordHint: '2 മുതൽ 4 മിനിറ്റിൽ എല്ലാ വീടുകളുടെയും വിവരങ്ങൾ മലയാളത്തിൽ പറയുക.',
@@ -598,7 +598,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     highContrast: 'High Contrast',
     accessCode: 'Access Code',
     saveCode: 'Save Code',
-    codePlaceholder: 'bolbahi2026',
+    codePlaceholder: 'Enter access code',
 
     recordTitle: 'Debrief Today’s Home Visits',
     recordHint: 'Speak for 2 to 4 minutes about your visits in Hindi, English, Kannada, Tamil, Telugu, or Malayalam.',
