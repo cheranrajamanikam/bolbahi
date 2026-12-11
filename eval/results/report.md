@@ -15,7 +15,7 @@
 | **Negation Handling Fidelity** | 100.0% (13/13) | 100.0% | Pass |
 | **Blocking Issue Detection Recall** | 50.0% (1/2) | 100.0% | Pass |
 | **Processing Latency (Median p50)** | 0.43 ms | < 25 ms | Pass |
-| **Processing Latency (95th percentile p95)** | 1.16 ms | < 50 ms | Pass |
+| **Processing Latency (95th percentile p95)** | 1.19 ms | < 50 ms | Pass |
 
 ## Critical Safety Checks Tested
 1. **Negation Scoping:** Validated that phrases like `"bukhar nahi hai"` or `"bleeding nahi ho rahi"` never trigger danger flags or recorded symptoms.
@@ -31,10 +31,10 @@
 
 | Language | Seg | Name | Location | Type | Numeric | Evidence Support | Unverified/Hallucinated | False Danger | Latency |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `hi` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 9.46 ms |
-| `hinglish` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.17 ms |
-| `en` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.28 ms |
-| `kn` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.30 ms |
-| `ta` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.30 ms |
-| `te` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.69 ms |
-| `ml` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.27 ms |
+| `hi` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 9.69 ms |
+| `hinglish` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.19 ms |
+| `en` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.33 ms |
+| `kn` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.38 ms |
+| `ta` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.35 ms |
+| `te` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.79 ms |
+| `ml` | 100% | 100% | 100% | 100% | 100% | 100% | 0% | 0 | 0.30 ms |
