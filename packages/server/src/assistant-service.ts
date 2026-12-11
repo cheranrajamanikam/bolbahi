@@ -413,7 +413,7 @@ export async function processAssistantTurn(
   ];
 
   const answeredQuestions = [...(session?.answeredQuestions || [])];
-  if (session?.currentQuestion) {
+  if (session?.currentQuestion && !isHisaabRequest && !isCorrectionRequest) {
     answeredQuestions.push({ question: session.currentQuestion, answer: cleanMsg });
   }
   const askedQuestions = [...(session?.askedQuestions || [])];
@@ -511,6 +511,11 @@ export async function processAssistantTurn(
   const readbackText = readbackParts.length > 0 ? `Saved: ${readbackParts.join('; ')}.` : undefined;
 
   // Determine next conversation state
+  const stillOpenQuestion =
+    session?.currentQuestion && allMissingPrompts.includes(session.currentQuestion)
+      ? session.currentQuestion
+      : unaskedPrompts[0];
+
   let conversationState: ConversationState;
   let shouldContinueListening = false;
   let shouldOpenReview = false;
@@ -518,6 +523,7 @@ export async function processAssistantTurn(
 
   if (forceStayInConversation) {
     conversationState = 'GENERATING_FOLLOWUP';
+    currentQuestion = stillOpenQuestion;
     shouldContinueListening = true;
     shouldOpenReview = false;
   } else if (skipOrLater === 'later') {
@@ -533,6 +539,12 @@ export async function processAssistantTurn(
     conversationState = 'CONFIRMING';
     shouldOpenReview = true;
     shouldContinueListening = false;
+  } else if (isCorrectionRequest && stillOpenQuestion) {
+    conversationState = 'GENERATING_FOLLOWUP';
+    currentQuestion = stillOpenQuestion;
+    if (!askedQuestions.includes(currentQuestion)) askedQuestions.push(currentQuestion);
+    shouldContinueListening = true;
+    shouldOpenReview = false;
   } else if (unaskedPrompts.length > 0) {
     conversationState = 'GENERATING_FOLLOWUP';
     currentQuestion = unaskedPrompts[0];

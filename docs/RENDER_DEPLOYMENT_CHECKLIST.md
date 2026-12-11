@@ -34,8 +34,8 @@
 | `EMBEDDING_PROVIDER` | **Yes** | `gemini` (or `local` for deterministic zero-network embeddings) |
 | `EMBEDDING_MODEL` | Conditional | `gemini-embedding-001` (required when `EMBEDDING_PROVIDER=gemini`) |
 | `SUPPORTED_LANGUAGES` | **Yes** | `hi,hinglish,en,kn,ta,te,ml` |
-| `RATE_LIMIT_WINDOW_MS` | Optional | `60000` |
-| `RATE_LIMIT_MAX_REQUESTS` | Optional | `200` |
+| `RATE_LIMIT_WINDOW_MS` | Optional | `60000` (1-minute window; avoids voice TTS burst `429`s) |
+| `RATE_LIMIT_MAX_REQUESTS` | Optional | `300` (per window; `/api/health` is exempted) |
 | `MAX_AUDIO_SIZE_MB` | Optional | `10` |
 | `MAX_REQUEST_BODY_MB` | Optional | `10` |
 

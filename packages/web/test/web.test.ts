@@ -3,6 +3,7 @@ import { translations } from '../src/i18n';
 import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
+import { encodePcm16Wav } from '../src/audioEncoder';
 
 describe('Web App Test Suite', () => {
   it('1. Internationalization dictionary completeness', () => {
@@ -50,5 +51,14 @@ describe('Web App Test Suite', () => {
     expect(parts[0]).toContain('सुनीता');
     expect(parts[1]).toContain('मीना');
     expect(parts[2]).toContain('Meena');
+  });
+
+  it('5. PCM WAV encoder writes a valid 44-byte RIFF/WAVE header and samples', () => {
+    const samples = new Float32Array([0, 0.5, -0.5, 1.0]);
+    const buf = encodePcm16Wav(samples, 16000);
+    expect(buf.byteLength).toBe(44 + samples.length * 2);
+    const bytes = new Uint8Array(buf);
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('RIFF');
+    expect(String.fromCharCode(...bytes.slice(8, 12))).toBe('WAVE');
   });
 });

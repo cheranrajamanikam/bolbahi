@@ -11,6 +11,7 @@ import {
   stopQueuedSpeech,
   unlockBrowserAudio
 } from '../ttsPlayer';
+import { blobToMono16kWav } from '../audioEncoder';
 import {
   enqueueOfflineDraft,
   listOfflineDrafts,
@@ -135,6 +136,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   const sarvamTranscriptRef = useRef<string>('');
   const submissionIdempKeyRef = useRef<string>('');
   const cancelledRef = useRef<boolean>(false);
+  const mediaChunksRef = useRef<Blob[]>([]);
   const pendingTranscriptionsRef = useRef<Promise<void>[]>([]);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -292,6 +294,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     browserTranscriptRef.current = '';
     sarvamTranscriptRef.current = '';
     cancelledRef.current = false;
+    mediaChunksRef.current = [];
     pendingTranscriptionsRef.current = [];
     setRecordDuration(0);
     setIsPaused(false);
@@ -346,29 +349,12 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          const p = (async () => {
-            try {
-              const mode = selectedLanguage === 'hinglish' ? 'codemix' : 'transcribe';
-              const res = await transcribeChunk(e.data, getBcp47(selectedLanguage), mode);
-              if (res.transcript) {
-                const next = sarvamTranscriptRef.current
-                  ? `${sarvamTranscriptRef.current} ${res.transcript}`
-                  : res.transcript;
-                sarvamTranscriptRef.current = next;
-                transcriptRef.current = next;
-                setTranscript(next);
-                setSttBadge(res.provider === 'sarvam' ? `Sarvam STT (${res.mode || 'transcribe'})` : 'Mock STT (Dev)');
-              }
-            } catch (err: any) {
-              setSttBadge(`STT Error (${err.message})`);
-            }
-          })();
-          pendingTranscriptionsRef.current.push(p);
+        if (e.data && e.data.size > 0) {
+          mediaChunksRef.current.push(e.data);
         }
       };
 
-      recorder.start(10000);
+      recorder.start(1000);
       setIsRecording(true);
       setStage('listening');
       timerRef.current = setInterval(() => {
@@ -421,15 +407,33 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       try { speechRecognitionRef.current.stop(); } catch {}
     }
 
-    // Wait for MediaRecorder final ondataavailable + pending Sarvam STT requests
+    // Wait for MediaRecorder stop -> assemble full audio container -> transcode to clean 16kHz PCM WAV -> Sarvam STT
     setConversationState('TRANSCRIBING');
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    const recorder = mediaRecorderRef.current;
+    const recMime = recorder?.mimeType || 'audio/webm';
+    if (recorder && recorder.state !== 'inactive') {
       await new Promise<void>((resolve) => {
-        const rec = mediaRecorderRef.current!;
-        rec.onstop = () => resolve();
-        rec.stop();
+        recorder.onstop = () => resolve();
+        recorder.stop();
         setTimeout(resolve, 1500);
       });
+    }
+    if (!cancelledRef.current && mediaChunksRef.current.length > 0) {
+      const assembled = new Blob(mediaChunksRef.current, { type: recMime });
+      mediaChunksRef.current = [];
+      const wavOrAudio = await blobToMono16kWav(assembled);
+      try {
+        const mode = selectedLanguage === 'hinglish' ? 'codemix' : 'transcribe';
+        const res = await transcribeChunk(wavOrAudio, getBcp47(selectedLanguage), mode);
+        if (res.transcript) {
+          sarvamTranscriptRef.current = res.transcript;
+          transcriptRef.current = res.transcript;
+          setTranscript(res.transcript);
+          setSttBadge(res.provider === 'sarvam' ? `Sarvam STT (${res.mode || 'transcribe'})` : 'Mock STT (Dev)');
+        }
+      } catch (err: any) {
+        setSttBadge(`STT Error (${err.message})`);
+      }
     }
     await Promise.allSettled(pendingTranscriptionsRef.current);
     stopMediaTracks();
@@ -458,6 +462,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       return;
     }
 
+    stopAudioPlayback();
     setErrorMsg(null);
     setFailedTranscript(null);
     setMessages((prev) => {
@@ -618,7 +623,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   };
 
   const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
-  const isBusy = stage === 'greeting' || stage === 'understanding' || stage === 'preparing' || stage === 'saving' || stage === 'checking';
+  const isBusy = stage === 'understanding' || stage === 'preparing' || stage === 'saving';
 
   const STEPPER_STATES: { key: ConversationState[]; label: string }[] = [
     { key: ['LISTENING', 'GREETING'], label: 'Listening' },
@@ -980,7 +985,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
         </div>
 
         {/* Right: Live Structured Records + Offline Draft Queue */}
-        <div style={{ flex: 0.9, minWidth: 280, display: 'flex', flexDirection: 'column', gap: 14, position: 'sticky', top: 20 }}>
+        <div className="speak-side-pane" style={{ flex: 0.9, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14, position: 'sticky', top: 20 }}>
           {offlineDrafts.length > 0 && (
             <div className="glass-panel" style={{ padding: 16, borderColor: 'var(--color-warning-border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
