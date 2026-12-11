@@ -149,7 +149,7 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
             className="btn-secondary"
           >
             {roundtripTesting ? <Loader2 size={16} className="spin" /> : <PlayCircle size={16} />}
-            Test Memory (Write â†’ Read â†’ Search)
+            Test Memory (Write → Read → Search)
           </button>
           <button onClick={handleDeleteAll} className="btn-secondary" style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger-border)' }}>
             <Trash2 size={16} /> {t.deleteAllData}
@@ -172,13 +172,13 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
               Memory Round-Trip {roundtripResult.ok ? 'PASSED' : 'FAILED'}
             </strong>
             <span className="text-muted" style={{ fontSize: '0.8rem' }}>
-              {roundtripResult.storage} Â· embeddings: {roundtripResult.embeddingProvider}
+              {roundtripResult.storage} · embeddings: {roundtripResult.embeddingProvider}
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
             {roundtripResult.steps.map((s, i) => (
               <div key={i} style={{ fontSize: '0.82rem', padding: '6px 10px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
-                {s.ok ? 'âœ…' : 'âŒ'} <strong>{s.step}</strong>: {s.detail}
+                {s.ok ? '✅' : '❌'} <strong>{s.step}</strong>: {s.detail}
               </div>
             ))}
           </div>
@@ -296,7 +296,7 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
                     {item.text}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                    {item.kind} {item.similarityScore !== undefined ? `Â· Match ${(item.similarityScore * 100).toFixed(0)}%` : ''}
+                    {item.kind} {item.similarityScore !== undefined ? `· Match ${(item.similarityScore * 100).toFixed(0)}%` : ''}
                   </div>
                 </div>
                 <button onClick={() => handleDeleteItem(item.id)} className="btn-ghost" title={t.deleteItem} style={{ color: 'var(--color-danger)' }}>

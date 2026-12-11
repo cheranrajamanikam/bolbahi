@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Language, translations } from './i18n';
+import { Language } from './i18n';
 import { Screen } from './components/Navbar';
-import { Navbar } from './components/Navbar';
 import { SpeakScreen } from './screens/SpeakScreen';
 import { ReviewScreen } from './screens/ReviewScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -20,7 +19,7 @@ import {
   WorkerProfile,
   WorkerRole
 } from '@bolbahi/core';
-import { getCurrentWorker, listRecords, registerWorker, loginWorker, setWorkerToken } from './api';
+import { ApiError, getAccessCode, getCurrentWorker, listRecords, registerWorker, loginWorker, setAccessCode, setWorkerToken } from './api';
 import {
   LayoutDashboard,
   Mic,
@@ -38,7 +37,10 @@ import {
   Sun,
   Moon,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Type,
+  Eye,
+  Key
 } from 'lucide-react';
 
 // Extend Screen type to include settings and notifications
@@ -119,31 +121,41 @@ export const App: React.FC = () => {
   const [summary, setSummary] = useState<DayCloseSummary | null>(null);
   const [transcript, setTranscript] = useState('');
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [needsAccessCode, setNeedsAccessCode] = useState(false);
+  const [accessPromptInput, setAccessPromptInput] = useState('');
 
   useEffect(() => { applyTheme(isDarkMode); }, [isDarkMode]);
   useEffect(() => { document.body.classList.toggle('large-print', isLargePrint); }, [isLargePrint]);
   useEffect(() => { document.body.classList.toggle('high-contrast', isHighContrast); }, [isHighContrast]);
 
   useEffect(() => {
-    getCurrentWorker().then((w) => { if (w) setWorker(w); });
+    getCurrentWorker().then((w) => { if (w) setWorker(w); }).catch(() => {});
   }, []);
+
+  const countPendingRecords = (list: BeneficiaryRecord[]) =>
+    list.filter(
+      (r) =>
+        r.status === 'awaiting_review' ||
+        r.status === 'ready_for_confirmation' ||
+        r.status === 'incomplete' ||
+        r.status === 'captured'
+    ).length;
 
   const refreshRecordsFromServer = useCallback(async () => {
     try {
       const persisted = await listRecords({ view: 'all' });
+      setNeedsAccessCode(false);
       setRecords(persisted);
-      setPendingReviewCount(
-        persisted.filter(
-          (r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation' || r.status === 'incomplete'
-        ).length
-      );
+      setPendingReviewCount(countPendingRecords(persisted));
       if (persisted.length > 0) {
         setTranscript(persisted.map((r) => r.segmentTranscript).join('\n'));
       } else {
         setTranscript('');
       }
-    } catch {
-      // ignore
+    } catch (err: any) {
+      if (err instanceof ApiError && err.status === 401) {
+        setNeedsAccessCode(true);
+      }
     }
   }, []);
 
@@ -162,13 +174,13 @@ export const App: React.FC = () => {
     setReconciliation(data.reconciliation);
     setSummary(data.summary);
     setTranscript(data.session.transcript);
-    setPendingReviewCount(data.records.filter(r => r.status === 'awaiting_review').length);
+    setPendingReviewCount(countPendingRecords(data.records));
     setCurrentScreen('review');
   };
 
   const handleRecordsLiveUpdate = (updatedRecords: BeneficiaryRecord[], sessionId: string) => {
     setRecords(updatedRecords);
-    setPendingReviewCount(updatedRecords.filter(r => r.status === 'awaiting_review').length);
+    setPendingReviewCount(countPendingRecords(updatedRecords));
     setSession((prev) =>
       prev && prev.id === sessionId
         ? prev
@@ -425,9 +437,26 @@ export const App: React.FC = () => {
           {!dockCollapsed && (
             <div style={{ display: 'flex', gap: 4 }}>
               <button
+                onClick={() => setIsLargePrint(p => !p)}
+                style={{ background: isLargePrint ? 'rgba(226,87,63,0.16)' : 'none', border: 'none', cursor: 'pointer', color: isLargePrint ? '#E2573F' : 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                title={isLargePrint ? 'Normal print' : 'Large print (A+)'}
+                aria-label="Toggle large print"
+              >
+                <Type size={14} />
+              </button>
+              <button
+                onClick={() => setIsHighContrast(c => !c)}
+                style={{ background: isHighContrast ? 'rgba(226,87,63,0.16)' : 'none', border: 'none', cursor: 'pointer', color: isHighContrast ? '#E2573F' : 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                title={isHighContrast ? 'Standard contrast' : 'High contrast'}
+                aria-label="Toggle high contrast"
+              >
+                <Eye size={14} />
+              </button>
+              <button
                 onClick={() => setIsDarkMode(d => !d)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 title={isDarkMode ? 'Light mode' : 'Dark mode'}
+                aria-label="Toggle dark mode"
               >
                 {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
               </button>
@@ -496,6 +525,36 @@ export const App: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Access code banner if server requires BOLBAHI_ACCESS_CODE */}
+        {needsAccessCode && (
+          <div className="glass-panel" style={{ margin: '12px 24px 0', padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, borderColor: 'var(--color-warning-border)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', fontWeight: 600 }}>
+              <Key size={16} color="#E2573F" />
+              <span>Workspace access code required to unlock API requests:</span>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!accessPromptInput.trim()) return;
+                setAccessCode(accessPromptInput.trim());
+                setAccessPromptInput('');
+                refreshRecordsFromServer();
+              }}
+              style={{ display: 'flex', gap: 8 }}
+            >
+              <input
+                type="password"
+                value={accessPromptInput}
+                onChange={(e) => setAccessPromptInput(e.target.value)}
+                placeholder="Enter BOLBAHI_ACCESS_CODE"
+                aria-label="Workspace access code"
+                style={{ minWidth: 190 }}
+              />
+              <button type="submit" className="btn-primary" style={{ minHeight: 38 }}>Unlock</button>
+            </form>
+          </div>
+        )}
 
         {/* Screens */}
         {currentScreen === 'dashboard' && (
@@ -607,24 +666,6 @@ export const App: React.FC = () => {
         })}
       </nav>
 
-      {/* Hidden Navbar — keeps auth modal logic */}
-      <div style={{ display: 'none' }}>
-        <Navbar
-          currentScreen={currentScreen as Screen}
-          onSelectScreen={(s) => navigate(s)}
-          lang={lang}
-          onSelectLang={setLang}
-          isLargePrint={isLargePrint}
-          onToggleLargePrint={() => setIsLargePrint(p => !p)}
-          isHighContrast={isHighContrast}
-          onToggleHighContrast={() => setIsHighContrast(c => !c)}
-          isDarkMode={isDarkMode}
-          onToggleDarkMode={() => setIsDarkMode(d => !d)}
-          worker={worker}
-          onWorkerChanged={setWorker}
-        />
-      </div>
-
       {/* Auth modal overlay — triggered by showNavbarAuthModal state */}
       {showNavbarAuthModal && (
         <div
@@ -652,7 +693,14 @@ export const App: React.FC = () => {
                   </div>
                 </div>
                 <button
-                  onClick={() => { setWorkerToken(''); setWorker(null); setShowNavbarAuthModal(false); }}
+                  onClick={() => {
+                    setWorkerToken('');
+                    setWorker(null);
+                    setSession(null);
+                    setReconciliation(null);
+                    setSummary(null);
+                    setShowNavbarAuthModal(false);
+                  }}
                   style={{ width: '100%', padding: '10px 0', borderRadius: 10, background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.3)', color: '#dc2626', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                 >
                   <LogOut size={16} /> Sign Out

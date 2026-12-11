@@ -120,6 +120,7 @@ export type ConversationState =
 export interface Session {
   id: string;
   workerId?: string;
+  idempotencyKey?: string;
   createdAt: string;
   consentGiven: boolean;
   language: SupportedLanguage;

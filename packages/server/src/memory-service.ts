@@ -26,15 +26,19 @@ const DEFAULT_SUGGESTIONS: MemorySuggestion[] = [
   { id: 'sug_4', kind: 'term', text: 'HBNC (Home Based Newborn Care)', source: 'semantic-suggestion' }
 ];
 
-// Reject obvious PII patterns from general-purpose semantic memory
+// Reject PII and clinical/health conditions from general-purpose semantic memory
 export function containsSensitivePII(text: string): string | null {
-  if (/\b\d{10}\b/.test(text)) {
-    return 'Phone numbers cannot be stored in general vocabulary memory.';
+  if (/\b\d{10,}\b/.test(text)) {
+    return 'Phone numbers or numeric IDs cannot be stored in general vocabulary memory.';
   }
   if (/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/.test(text)) {
     return 'Aadhaar-like 12-digit identifiers cannot be stored in memory.';
   }
-  if (/\b(fever|bleeding|seizure|convulsion|pregnant|garbhwati|bukhar|daura|doodh nahi)\b/i.test(text)) {
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text)) {
+    return 'Email addresses cannot be stored in general vocabulary memory.';
+  }
+  if (/\b(fever|bleeding|seizure|convulsion|pregnant|pregnancy|garbhwati|garbhini|bukhar|daura|doodh nahi|jwara|kaichal|jwaram|pani|raktha|rathapokku|anemia|anaemia|blood pressure|hypertension|diabetes|sugar|diarrhea|diarrhoea|vomiting|ulti|dast|patient|diagnosis|symptom)\b/i.test(text) ||
+      /(बुखार|खून|गर्भवती|दौरे|ಜ್ವರ|ರಕ್ತ|காய்ச்சல்|இரத்த|జ్వరం|రక్త|പനി|രക്ത)/.test(text)) {
     return 'Clinical symptoms or patient conditions belong in protected beneficiary records, not general memory.';
   }
   return null;

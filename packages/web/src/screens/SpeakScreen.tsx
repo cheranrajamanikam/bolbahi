@@ -82,7 +82,7 @@ const LANG_OPTIONS: { code: SupportedLanguage; label: string; bcp47: string }[] 
 export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, onRecordsLiveUpdate }) => {
   const t = translations[lang] || translations.hi;
 
-  const [consentGiven, setConsentGiven] = useState(true);
+  const [consentGiven, setConsentGiven] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguage>(lang as SupportedLanguage);
   const [stage, setStage] = useState<PipelineStage>('idle');
   const [isRecording, setIsRecording] = useState(false);
@@ -114,6 +114,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   const speechRecognitionRef = useRef<any>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const transcriptRef = useRef<string>('');
+  const browserTranscriptRef = useRef<string>('');
+  const sarvamTranscriptRef = useRef<string>('');
+  const submissionIdempKeyRef = useRef<string>('');
+  const cancelledRef = useRef<boolean>(false);
   const pendingTranscriptionsRef = useRef<Promise<void>[]>([]);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -245,6 +249,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     setErrorMsg(null);
     setTranscript('');
     transcriptRef.current = '';
+    browserTranscriptRef.current = '';
+    sarvamTranscriptRef.current = '';
+    cancelledRef.current = false;
     pendingTranscriptionsRef.current = [];
     setRecordDuration(0);
     setIsPaused(false);
@@ -283,9 +290,12 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
             current += event.results[i][0].transcript + ' ';
           }
           const clean = current.trim();
-          transcriptRef.current = clean;
-          setTranscript(clean);
-          setSttBadge('Live Browser Speech');
+          browserTranscriptRef.current = clean;
+          if (!sarvamTranscriptRef.current) {
+            transcriptRef.current = clean;
+            setTranscript(clean);
+            setSttBadge('Live Browser Speech');
+          }
         };
         recognition.onerror = () => {};
         recognition.start();
@@ -301,7 +311,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
               const mode = selectedLanguage === 'hinglish' ? 'codemix' : 'transcribe';
               const res = await transcribeChunk(e.data, getBcp47(selectedLanguage), mode);
               if (res.transcript) {
-                const next = transcriptRef.current ? `${transcriptRef.current} ${res.transcript}` : res.transcript;
+                const next = sarvamTranscriptRef.current
+                  ? `${sarvamTranscriptRef.current} ${res.transcript}`
+                  : res.transcript;
+                sarvamTranscriptRef.current = next;
                 transcriptRef.current = next;
                 setTranscript(next);
                 setSttBadge(res.provider === 'sarvam' ? `Sarvam STT (${res.mode || 'transcribe'})` : 'Mock STT (Dev)');
@@ -337,6 +350,27 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     }
   };
 
+  const cancelRecording = () => {
+    cancelledRef.current = true;
+    setIsRecording(false);
+    setIsPaused(false);
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (speechRecognitionRef.current) {
+      try { speechRecognitionRef.current.stop(); } catch {}
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try { mediaRecorderRef.current.stop(); } catch {}
+    }
+    stopMediaTracks();
+    setAudioLevel(0);
+    setTranscript('');
+    transcriptRef.current = '';
+    browserTranscriptRef.current = '';
+    sarvamTranscriptRef.current = '';
+    setStage('idle');
+    setConversationState('IDLE');
+  };
+
   const stopRecordingAndSend = async () => {
     setIsRecording(false);
     setIsPaused(false);
@@ -358,13 +392,16 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     await Promise.allSettled(pendingTranscriptionsRef.current);
     stopMediaTracks();
     setAudioLevel(0);
+    if (cancelledRef.current) return;
 
-    const finalTranscript = transcriptRef.current.trim();
+    const finalTranscript = (sarvamTranscriptRef.current || transcriptRef.current || browserTranscriptRef.current).trim();
     if (finalTranscript) {
       setStage('transcribed');
       await processTranscriptAutomatically(finalTranscript, true);
       setTranscript('');
       transcriptRef.current = '';
+      browserTranscriptRef.current = '';
+      sarvamTranscriptRef.current = '';
     } else {
       setStage('idle');
       setErrorMsg('No speech was detected. Please try speaking again or type your visit below.');
@@ -398,11 +435,17 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     try {
       setStage('understanding');
       setConversationState('ANALYZING');
+      if (!submissionIdempKeyRef.current) {
+        submissionIdempKeyRef.current = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      }
       const res = await sendAssistantTurn({
         sessionId: activeSessionId,
         message: clean,
-        language: selectedLanguage
+        language: selectedLanguage,
+        consentGiven,
+        idempotencyKey: submissionIdempKeyRef.current
       });
+      submissionIdempKeyRef.current = '';
       setStage('preparing');
       setActiveSessionId(res.sessionId);
       setConversationState(res.conversationState || 'GENERATING_FOLLOWUP');
@@ -424,6 +467,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       if (res.shouldOpenReview && res.records.length > 0) {
         setStage('ready');
         setConversationState(res.conversationState || 'CONFIRMING');
+        const fullTranscript = [...messages, { role: 'user', text: clean }]
+          .filter((m) => m.role === 'user')
+          .map((m) => m.text)
+          .join('\n');
         setTimeout(() => {
           onSessionReady({
             session: {
@@ -431,7 +478,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
               createdAt: new Date().toISOString(),
               consentGiven,
               language: selectedLanguage,
-              transcript: clean,
+              transcript: fullTranscript || clean,
               chunkStatus: { total: 1, processed: 1, failed: 0 },
               extractorUsed: res.extractorUsed === 'llm' ? 'llm' : 'rules',
               status: res.conversationState === 'COMPLETED' ? 'completed' : 'active',
@@ -464,6 +511,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   };
 
   const handleFullDebriefSubmit = async () => {
+    if (!consentGiven) {
+      setErrorMsg(t.consentText);
+      return;
+    }
     const text = (transcript || typedText).trim();
     if (!text) {
       setErrorMsg('Please speak or enter a debrief transcript first.');
@@ -471,12 +522,17 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     }
     setStage('understanding');
     setErrorMsg(null);
+    if (!submissionIdempKeyRef.current) {
+      submissionIdempKeyRef.current = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
     try {
       const res = await createSession({
         consentGiven,
         language: selectedLanguage,
-        transcript: text
+        transcript: text,
+        idempotencyKey: submissionIdempKeyRef.current
       });
+      submissionIdempKeyRef.current = '';
       setStage('ready');
       onSessionReady(res);
     } catch (err: any) {
@@ -487,6 +543,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   };
 
   const handleRunDemo = () => {
+    if (!consentGiven) {
+      setErrorMsg(t.consentText);
+      return;
+    }
     const sample =
       'Main Lakshmi se mili Kalyanpur gaon mein. Woh 7 mahine ki garbhwati hain. Unka agla visit agle hafte hai.';
     processTranscriptAutomatically(sample, false);
@@ -758,6 +818,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
                       </button>
                       <button onClick={stopRecordingAndSend} className="btn-primary" style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem', backgroundColor: '#dc2626', borderColor: '#dc2626' }}>
                         <Square size={14} /> Finish &amp; Process
+                      </button>
+                      <button onClick={cancelRecording} className="btn-ghost" style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.8rem' }}>
+                        Cancel
                       </button>
                     </div>
                   </div>

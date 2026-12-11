@@ -14,12 +14,18 @@ export interface WorkerTokenPayload {
 }
 
 function getSigningSecret(): string {
-  return (
-    process.env.BOLBAHI_AUTH_SECRET ||
-    (process.env.BOLBAHI_ACCESS_CODE && process.env.BOLBAHI_ACCESS_CODE !== 'CHANGE_THIS_TO_A_STRONG_SECRET'
-      ? process.env.BOLBAHI_ACCESS_CODE
-      : 'bolbahi-local-dev-signing-key')
-  );
+  const secret = process.env.BOLBAHI_AUTH_SECRET;
+  if (secret && !secret.includes('CHANGE_THIS')) {
+    return secret;
+  }
+  const accessCode = process.env.BOLBAHI_ACCESS_CODE;
+  if (accessCode && accessCode !== 'CHANGE_THIS_TO_A_STRONG_SECRET') {
+    return accessCode;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('BOLBAHI_AUTH_SECRET or strong BOLBAHI_ACCESS_CODE must be set in production.');
+  }
+  return 'bolbahi-local-dev-signing-key';
 }
 
 export function hashPin(pin: string): string {

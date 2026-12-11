@@ -15,13 +15,14 @@ describe('Web App Test Suite', () => {
     }
   });
 
-  it('2. Access Code management and CSV export URL generator', () => {
+  it('2. Access Code management and CSV export URL generator never leaks access_code in URL', () => {
     setAccessCode('custom_pin_123');
     expect(getAccessCode()).toBe('custom_pin_123');
 
     const csvUrl = getExportCsvUrl('sess_test');
     expect(csvUrl).toContain('/api/export.csv');
     expect(csvUrl).toContain('sessionId=sess_test');
-    expect(csvUrl).toContain('access_code=custom_pin_123');
+    expect(csvUrl).not.toContain('access_code=');
+    expect(csvUrl).not.toContain('custom_pin_123');
   });
 });

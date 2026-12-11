@@ -53,6 +53,17 @@ function extractParamId(param: string | string[] | undefined): string {
   return param || '';
 }
 
+function ownsResource(resourceWorkerId: string | undefined, requestWorkerId: string): boolean {
+  return (resourceWorkerId || 'default') === requestWorkerId;
+}
+
+function getIdempotencyKey(req: Request): string | undefined {
+  const h = req.headers['x-idempotency-key'];
+  const raw = typeof h === 'string' ? h : (typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : '');
+  const clean = raw.trim();
+  return clean ? clean.slice(0, 128) : undefined;
+}
+
 export function createApiRouter(
   store: IDataStore,
   sttProvider: STTProvider,
@@ -61,6 +72,8 @@ export function createApiRouter(
   const router = Router();
   const rulesExtractor = new RulesExtractor();
   const { ttsService, llmService, embeddingService, memoryService } = services;
+  const turnIdempotencyCache = new Map<string, { expiresAt: number; payload: any }>();
+  const sessionInFlight = new Map<string, Promise<any>>();
 
   // Wrap every route handler so async rejections always hit the JSON error handler
   for (const method of ['get', 'post', 'patch', 'delete'] as const) {
@@ -89,6 +102,17 @@ export function createApiRouter(
   // ==========================================
 
   router.get('/health', (_req: Request, res: Response) => {
+    if (store.isUnavailable) {
+      return res.status(503).json({
+        status: 'not_ready',
+        service: 'bolbahi-server',
+        version: '1.2.0',
+        uptime: process.uptime(),
+        storage: 'unavailable',
+        error: store.unavailableReason,
+        timestamp: new Date().toISOString()
+      });
+    }
     res.json({
       status: 'ok',
       service: 'bolbahi-server',
@@ -225,14 +249,9 @@ export function createApiRouter(
       };
     }
 
-    // 8. Embedding provider
-    const embStatus = embeddingService.getStatus();
-    results.embeddings = {
-      status: embStatus.configured ? 'HEALTHY' : 'DEGRADED',
-      configured: embStatus.configured,
-      detail: `Provider: ${embStatus.provider} (${embStatus.model})`,
-      checkedAt: now()
-    };
+    // 8. Embedding provider (live health check)
+    const embRes = await embeddingService.checkHealth();
+    results.embeddings = { ...embRes, checkedAt: now() };
 
     // 9. Backend
     results.backend = {
@@ -277,6 +296,20 @@ export function createApiRouter(
     };
 
     res.json({ integrations: results, timestamp: now() });
+  });
+
+  // Block data-mutating/query endpoints cleanly if production DB is unavailable
+  router.use((_req: Request, res: Response, next: NextFunction) => {
+    if (store.isUnavailable) {
+      return res.status(503).json({
+        ok: false,
+        error: {
+          code: 'STORAGE_UNAVAILABLE',
+          message: store.unavailableReason || 'Database unavailable — server not ready.'
+        }
+      });
+    }
+    next();
   });
 
   // ==========================================
@@ -413,9 +446,17 @@ export function createApiRouter(
   router.post('/assistant/turn', async (req: Request, res: Response) => {
     try {
       const workerId = extractWorkerId(req);
-      const { sessionId, message, language, history } = req.body || {};
+      const { sessionId, message, language, history, consentGiven } = req.body || {};
       if (!message || typeof message !== 'string' || !message.trim()) {
         return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'message is required' } });
+      }
+      const idempKey = getIdempotencyKey(req);
+      const cacheKey = idempKey ? `${workerId}:turn:${idempKey}` : undefined;
+      if (cacheKey) {
+        const cached = turnIdempotencyCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+          return res.json(cached.payload);
+        }
       }
       const output = await processAssistantTurn(
         {
@@ -423,14 +464,21 @@ export function createApiRouter(
           sessionId,
           message,
           language: (language || 'hi') as SupportedLanguage,
+          consentGiven,
+          idempotencyKey: idempKey,
           history
         },
         store,
         llmService
       );
+      if (cacheKey) {
+        turnIdempotencyCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, payload: output });
+      }
       res.json(output);
     } catch (err: any) {
-      res.status(500).json({ error: { code: 'ASSISTANT_ERROR', message: err.message } });
+      res.status(err.status || 500).json({
+        error: { code: err.code || 'ASSISTANT_ERROR', message: err.message }
+      });
     }
   });
 
@@ -448,7 +496,102 @@ export function createApiRouter(
   router.post('/sessions', async (req: Request, res: Response) => {
     try {
       const parsed = createSessionSchema.parse(req.body);
+      if (!parsed.consentGiven) {
+        return res.status(400).json({
+          error: { code: 'CONSENT_REQUIRED', message: 'Explicit worker consent is required before recording or submitting a session.' }
+        });
+      }
       const workerId = extractWorkerId(req);
+      const idempKey = getIdempotencyKey(req);
+
+      const buildExistingPayload = async (existing: Session) => {
+        const recs = await store.getRecordsBySession(existing.id);
+        return {
+          session: existing,
+          records: recs,
+          reconciliation: reconcileSession(recs, existing.visitsMentioned),
+          summary: generateDayCloseSummary(existing.id, recs, existing.visitsMentioned, undefined, existing.language),
+          extractorUsed: existing.extractorUsed === 'llm' ? 'llm' : 'rules',
+          deduplicated: true
+        };
+      };
+
+      if (idempKey && store.getSessionByIdempotencyKey) {
+        const existing = await store.getSessionByIdempotencyKey(workerId, idempKey);
+        if (existing) {
+          return res.status(200).json(await buildExistingPayload(existing));
+        }
+        const flightKey = `${workerId}:sess:${idempKey}`;
+        const pending = sessionInFlight.get(flightKey);
+        if (pending) {
+          const existingOrResult = await pending;
+          return res.status(200).json(existingOrResult);
+        }
+
+        const work = (async () => {
+          const sessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+          const pipelineRes = await runTranscriptPipeline({
+            transcript: parsed.transcript,
+            sessionId,
+            workerId,
+            language: parsed.language,
+            llmService
+          });
+          const visitsMentioned = parsed.visitsMentioned ?? pipelineRes.visitsMentioned ?? detectVisitsMentionedInTranscript(parsed.transcript);
+          const records = pipelineRes.records;
+          const session: Session = {
+            id: sessionId,
+            workerId,
+            idempotencyKey: idempKey,
+            createdAt: new Date().toISOString(),
+            consentGiven: parsed.consentGiven,
+            language: parsed.language,
+            transcript: parsed.transcript,
+            chunkStatus: { total: 1, processed: 1, failed: 0 },
+            extractorUsed: pipelineRes.extractorUsed === 'llm' ? 'llm' : 'rules',
+            visitsMentioned,
+            status: 'active'
+          };
+          for (const rec of records) {
+            if (rec.fields.followUp) {
+              await store.saveFollowUp({
+                id: `fu_${rec.id}`,
+                recordId: rec.id,
+                sessionId,
+                workerId,
+                beneficiaryName: rec.fields.name?.value || 'Unnamed beneficiary',
+                note: rec.fields.followUp.value.text,
+                dueText: rec.fields.followUp.value.relativeTime || 'Next visit',
+                status: 'pending',
+                confirmedByWorker: false
+              });
+            }
+          }
+          const reconciliation = reconcileSession(records, visitsMentioned);
+          const summary = generateDayCloseSummary(sessionId, records, visitsMentioned, undefined, parsed.language);
+          await store.saveSession(session);
+          await store.saveRecords(records);
+          await store.logAudit({ workerId, action: 'SESSION_CREATED', targetId: sessionId, detail: `records=${records.length}` });
+          return {
+            session,
+            records,
+            reconciliation,
+            summary,
+            extractorUsed: pipelineRes.extractorUsed,
+            providerDetail: pipelineRes.providerDetail,
+            fallbackReason: pipelineRes.fallbackReason
+          };
+        })();
+
+        sessionInFlight.set(flightKey, work);
+        try {
+          const result = await work;
+          return res.status(201).json(result);
+        } finally {
+          sessionInFlight.delete(flightKey);
+        }
+      }
+
       const sessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
       const pipelineRes = await runTranscriptPipeline({
@@ -517,15 +660,19 @@ export function createApiRouter(
 
   router.get('/sessions', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
-    const list = await store.listSessions(workerId === 'default' ? undefined : workerId);
+    const list = await store.listSessions(workerId);
     res.json(list);
   });
 
   router.get('/sessions/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const session = await store.getSession(id);
     if (!session) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
+    }
+    if (!ownsResource(session.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this session' } });
     }
     const records = await store.getRecordsBySession(session.id);
     const reconciliation = reconcileSession(records, session.visitsMentioned);
@@ -535,16 +682,21 @@ export function createApiRouter(
 
   router.delete('/sessions/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
-    const deleted = await store.deleteSession(id);
-    if (!deleted) {
+    const workerId = extractWorkerId(req);
+    const session = await store.getSession(id);
+    if (!session) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
     }
+    if (!ownsResource(session.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this session' } });
+    }
+    await store.deleteSession(id);
     res.json({ success: true, message: 'Session and its records deleted.' });
   });
 
   router.delete('/data', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
-    await store.deleteAllData(workerId === 'default' ? undefined : workerId);
+    await store.deleteAllData(workerId);
     res.json({ success: true, message: 'BolBahi data wiped.' });
   });
 
@@ -554,7 +706,7 @@ export function createApiRouter(
 
   router.get('/records', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
-    let records = await store.listAllRecords(workerId === 'default' ? undefined : workerId);
+    let records = await store.listAllRecords(workerId);
 
     const view = typeof req.query.view === 'string' ? req.query.view : 'all';
     const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
@@ -583,9 +735,13 @@ export function createApiRouter(
 
   router.patch('/records/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
     }
 
     const body = req.body || {};
@@ -662,9 +818,13 @@ export function createApiRouter(
 
   router.post('/records/:id/correct', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
     }
     const text = req.body?.text;
     if (!text || typeof text !== 'string') {
@@ -683,9 +843,13 @@ export function createApiRouter(
 
   router.post('/records/:id/answer', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
     }
     const { field, value } = req.body;
     if (!field || value === undefined) {
@@ -714,9 +878,13 @@ export function createApiRouter(
 
   router.post('/records/:id/confirm', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
     }
     const allRecords = await store.getRecordsBySession(record.sessionId);
     const confirmRes = confirmRecord(record, allRecords);
@@ -738,9 +906,13 @@ export function createApiRouter(
 
   router.post('/records/:id/undo', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const record = await store.getRecord(id);
     if (!record) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
     }
     const reverted = undoLastCorrection(record);
     const allRecords = await store.getRecordsBySession(record.sessionId);
@@ -754,7 +926,8 @@ export function createApiRouter(
 
   router.post('/flags/:id/acknowledge', async (req: Request, res: Response) => {
     const flagId = extractParamId(req.params.id);
-    const allRecords = await store.listAllRecords();
+    const workerId = extractWorkerId(req);
+    const allRecords = await store.listAllRecords(workerId);
     let foundRecord: BeneficiaryRecord | null = null;
     for (const r of allRecords) {
       const flag = r.dangerFlags.find((f) => f.id === flagId);
@@ -774,9 +947,13 @@ export function createApiRouter(
 
   router.get('/sessions/:id/reconciliation', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const session = await store.getSession(id);
     if (!session) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
+    }
+    if (!ownsResource(session.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this session' } });
     }
     const records = await store.getRecordsBySession(session.id);
     res.json(reconcileSession(records, session.visitsMentioned));
@@ -788,8 +965,8 @@ export function createApiRouter(
 
   router.get('/actions', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
-    const records = await store.listAllRecords(workerId === 'default' ? undefined : workerId);
-    const savedFollowUps = await store.listFollowUps(workerId === 'default' ? undefined : workerId);
+    const records = await store.listAllRecords(workerId);
+    const savedFollowUps = await store.listFollowUps(workerId);
     const openDangerFlags: Array<any> = [];
     const followUps: Array<any> = [...savedFollowUps];
 
@@ -824,7 +1001,7 @@ export function createApiRouter(
   router.post('/followups/:id/confirm', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
     const workerId = extractWorkerId(req);
-    const list = await store.listFollowUps(workerId === 'default' ? undefined : workerId);
+    const list = await store.listFollowUps(workerId);
     const item = list.find((f) => f.id === id || f.recordId === id);
     if (!item) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
@@ -840,6 +1017,12 @@ export function createApiRouter(
 
   router.post('/followups/:id/complete', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
+    const list = await store.listFollowUps(workerId);
+    const item = list.find((f) => f.id === id || f.recordId === id);
+    if (!item) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
+    }
     const updated = await store.completeFollowUp(id);
     if (!updated) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
@@ -852,7 +1035,7 @@ export function createApiRouter(
     const targetDate = typeof req.query.date === 'string' && req.query.date.trim()
       ? req.query.date.trim()
       : toIstDateString();
-    const allRecords = await store.listAllRecords(workerId === 'default' ? undefined : workerId);
+    const allRecords = await store.listAllRecords(workerId);
     const todayRecords = allRecords.filter((r) => {
       if (!r.createdAt) return true;
       return toIstDateString(r.createdAt) === targetDate;
@@ -877,7 +1060,7 @@ export function createApiRouter(
     const openDangerFlags = todayRecords.flatMap((r) =>
       r.dangerFlags.filter((f) => !f.acknowledged).map((f) => ({ ...f, recordId: r.id, beneficiaryName: r.fields.name?.value || 'Unnamed' }))
     );
-    const followUps = (await store.listFollowUps(workerId === 'default' ? undefined : workerId)).filter(
+    const followUps = (await store.listFollowUps(workerId)).filter(
       (f) => f.status !== 'completed'
     );
 
@@ -901,9 +1084,10 @@ export function createApiRouter(
   // ==========================================
 
   router.get('/export.csv', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
     const view = typeof req.query.view === 'string' ? req.query.view : 'confirmed';
-    let records = await store.listAllRecords();
+    let records = await store.listAllRecords(workerId);
 
     if (view !== 'all') {
       records = records.filter((r) => r.status === 'confirmed');
@@ -992,6 +1176,15 @@ export function createApiRouter(
 
   router.delete('/memory/:id', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
+    const items = await store.listMemoryItems(workerId);
+    const target = items.find((m) => m.id === id);
+    if (!target) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Memory item not found' } });
+    }
+    if (!ownsResource(target.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Cannot delete another worker memory item' } });
+    }
     const deleted = await store.deleteMemoryItem(id);
     if (!deleted) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Memory item not found' } });
@@ -1027,9 +1220,13 @@ export function createApiRouter(
 
   router.post('/sessions/:id/ai-summary', async (req: Request, res: Response) => {
     const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
     const session = await store.getSession(id);
     if (!session) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
+    }
+    if (!ownsResource(session.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this session' } });
     }
     const records = await store.getRecordsBySession(session.id);
     const rulesSum = generateDayCloseSummary(session.id, records, session.visitsMentioned, undefined, session.language);
@@ -1123,7 +1320,7 @@ Use concise headings:
 
   router.post('/memory/roundtrip-test', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
-    const probeText = `Synthetic Test Term ${Date.now().toString().slice(-5)}`;
+    const probeText = `Synthetic Test Term ${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const steps: Array<{ step: string; ok: boolean; detail: string }> = [];
 
     const created = await memoryService.addMemoryItem({
@@ -1132,20 +1329,20 @@ Use concise headings:
       text: probeText,
       approved: true
     });
-    const wrote = Boolean(created && 'id' in created && created.id);
-    steps.push({ step: 'Write non-PII term', ok: wrote, detail: wrote ? `id=${(created as any).id}` : 'Write failed' });
+    const wrote = Boolean(created?.item?.id);
+    steps.push({ step: 'Write non-PII term', ok: wrote, detail: wrote ? `id=${created.item.id}` : 'Write failed' });
 
     const allItems = await store.listMemoryItems(workerId);
-    const readBack = wrote && allItems.some((m) => m.id === (created as any).id);
+    const readBack = wrote && allItems.some((m) => m.id === created.item.id);
     steps.push({ step: 'Read from store', ok: readBack, detail: readBack ? 'Found persisted item' : 'Not found in store' });
 
-    const searchRes = await memoryService.searchMemory(probeText, workerId, 5);
-    const searched = wrote && searchRes.some((m) => m.id === (created as any).id);
+    const searchRes = await memoryService.searchMemory(probeText, workerId, 20);
+    const searched = wrote && searchRes.some((m) => m.id === created.item.id);
     steps.push({ step: 'Semantic vector search', ok: searched, detail: `${searchRes.length} match(es)` });
 
     let cleaned = false;
-    if (wrote) {
-      cleaned = await store.deleteMemoryItem((created as any).id);
+    if (wrote && !created.duplicateOf) {
+      cleaned = await store.deleteMemoryItem(created.item.id);
     }
     steps.push({ step: 'Cleanup test probe', ok: cleaned, detail: cleaned ? 'Removed cleanly' : 'Cleanup skipped' });
 
@@ -1294,7 +1491,7 @@ Use concise headings:
 
   router.delete('/demo/clear', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
-    const sessions = await store.listSessions(workerId === 'default' ? undefined : workerId);
+    const sessions = await store.listSessions(workerId);
     let removedSessions = 0;
     for (const s of sessions) {
       if (s.id.startsWith('sess_demo_')) {

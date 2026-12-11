@@ -17,6 +17,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   const [followUps, setFollowUps] = useState<FollowUpItem[]>([]);
   const [dangerFlags, setDangerFlags] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -24,8 +25,8 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
       const hisaab = await getAajKaHisaab();
       setFollowUps(hisaab.pendingFollowUps || []);
       setDangerFlags(hisaab.openDangerFlags || []);
-    } catch {
-      // ignore
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to load alerts');
     } finally {
       setLoading(false);
     }
@@ -40,21 +41,36 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   );
 
   const handleConfirm = async (id: string) => {
-    await confirmFollowUp(id);
-    await load();
-    onRecordsRefresh();
+    setErrorMsg(null);
+    try {
+      await confirmFollowUp(id);
+      await load();
+      onRecordsRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Could not confirm follow-up');
+    }
   };
 
   const handleComplete = async (id: string) => {
-    await completeFollowUp(id);
-    await load();
-    onRecordsRefresh();
+    setErrorMsg(null);
+    try {
+      await completeFollowUp(id);
+      await load();
+      onRecordsRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Could not complete follow-up');
+    }
   };
 
   const handleAcknowledge = async (id: string) => {
-    await acknowledgeDangerFlag(id);
-    await load();
-    onRecordsRefresh();
+    setErrorMsg(null);
+    try {
+      await acknowledgeDangerFlag(id);
+      await load();
+      onRecordsRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Could not acknowledge alert');
+    }
   };
 
   const totalAlerts = dangerFlags.length + followUps.length + incompleteRecords.length;
@@ -74,6 +90,12 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
           </p>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="badge badge-danger" style={{ width: '100%', padding: '10px 14px', borderRadius: 10, marginBottom: 14 }}>
+          {errorMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="glass-panel" style={{ padding: 24, color: 'var(--text-muted)' }}>Loading notifications...</div>

@@ -14,8 +14,18 @@ import {
 
 const BASE_URL = '/api';
 
-let memoryCode = 'bolbahi2026';
+let memoryCode = '';
 let memoryWorkerToken = '';
+
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 export function getAccessCode(): string {
   if (typeof localStorage !== 'undefined') {
@@ -90,7 +100,7 @@ async function safeJson<T = any>(res: Response): Promise<T> {
 
   if (!res.ok) {
     const msg = parsed?.error?.message || parsed?.message || `Request failed (HTTP ${res.status})`;
-    throw new Error(msg);
+    throw new ApiError(msg, res.status, parsed?.error?.code);
   }
 
   return parsed as T;
@@ -207,6 +217,8 @@ export async function sendAssistantTurn(params: {
   sessionId?: string;
   message: string;
   language: SupportedLanguage;
+  consentGiven?: boolean;
+  idempotencyKey?: string;
 }): Promise<{
   sessionId: string;
   conversationState?: ConversationState;
@@ -223,10 +235,13 @@ export async function sendAssistantTurn(params: {
   providerDetail?: string;
   fallbackReason?: string;
 }> {
+  const { idempotencyKey, ...body } = params;
+  const extra: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idempotencyKey) extra['x-idempotency-key'] = idempotencyKey;
   const res = await fetch(`${BASE_URL}/assistant/turn`, {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(params)
+    headers: getHeaders(extra),
+    body: JSON.stringify(body)
   });
   return safeJson(res);
 }
@@ -240,16 +255,20 @@ export async function createSession(data: {
   language: SupportedLanguage;
   transcript: string;
   visitsMentioned?: number;
+  idempotencyKey?: string;
 }): Promise<{
   session: Session;
   records: BeneficiaryRecord[];
   reconciliation: Reconciliation;
   summary: DayCloseSummary;
 }> {
+  const { idempotencyKey, ...body } = data;
+  const extra: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idempotencyKey) extra['x-idempotency-key'] = idempotencyKey;
   const res = await fetch(`${BASE_URL}/sessions`, {
     method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(data)
+    headers: getHeaders(extra),
+    body: JSON.stringify(body)
   });
   return safeJson(res);
 }
@@ -405,13 +424,32 @@ export async function getAajKaHisaab(date?: string): Promise<{
 }
 
 export function getExportCsvUrl(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed'): string {
-  const code = getAccessCode();
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
   const url = new URL(`${origin}/api/export.csv`);
   url.searchParams.set('view', view);
   if (sessionId) url.searchParams.set('sessionId', sessionId);
-  if (code) url.searchParams.set('access_code', code);
   return url.toString();
+}
+
+export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed'): Promise<void> {
+  const q = new URLSearchParams({ view });
+  if (sessionId) q.set('sessionId', sessionId);
+  const res = await fetch(`${BASE_URL}/export.csv?${q.toString()}`, {
+    headers: getHeaders()
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new ApiError(errText || `Export failed (HTTP ${res.status})`, res.status);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `bolbahi_${view}_register.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objectUrl);
 }
 
 // ==========================================

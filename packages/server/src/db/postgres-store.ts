@@ -17,18 +17,26 @@ export class PostgresDataStore implements IDataStore {
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000
     });
+    this.pool.on('error', (err) => {
+      console.error('PostgreSQL pool error:', err.message);
+    });
   }
 
   public async init(): Promise<void> {
     if (this.initialized) return;
     const candidates = [
-      path.resolve('src/db/migrations/001_init.sql'),
-      path.resolve('packages/server/src/db/migrations/001_init.sql'),
-      path.resolve('dist/db/migrations/001_init.sql')
+      path.resolve('dist/db/migrations'),
+      path.resolve('src/db/migrations'),
+      path.resolve('packages/server/dist/db/migrations'),
+      path.resolve('packages/server/src/db/migrations')
     ];
-    const sqlPath = candidates.find((p) => fs.existsSync(p));
-    if (sqlPath) {
-      const sql = fs.readFileSync(sqlPath, 'utf-8');
+    const migrationsDir = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isDirectory());
+    if (!migrationsDir) {
+      throw new Error('PostgreSQL migrations directory not found.');
+    }
+    const sqlFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    for (const file of sqlFiles) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
       await this.pool.query(sql);
     }
     this.initialized = true;
@@ -46,16 +54,28 @@ export class PostgresDataStore implements IDataStore {
 
   public async saveSession(session: Session): Promise<void> {
     await this.pool.query(
-      `INSERT INTO sessions (id, worker_id, created_at, consent_given, language, transcript, chunk_status, extractor_used, visits_mentioned, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO sessions (
+         id, worker_id, idempotency_key, created_at, consent_given, language, transcript,
+         chunk_status, extractor_used, visits_mentioned, status,
+         conversation_state, history, current_question, asked_questions, answered_questions, missing_fields_summary, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
        ON CONFLICT (id) DO UPDATE SET
          transcript = EXCLUDED.transcript,
          chunk_status = EXCLUDED.chunk_status,
          visits_mentioned = EXCLUDED.visits_mentioned,
-         status = EXCLUDED.status`,
+         status = EXCLUDED.status,
+         conversation_state = EXCLUDED.conversation_state,
+         history = EXCLUDED.history,
+         current_question = EXCLUDED.current_question,
+         asked_questions = EXCLUDED.asked_questions,
+         answered_questions = EXCLUDED.answered_questions,
+         missing_fields_summary = EXCLUDED.missing_fields_summary,
+         updated_at = NOW()`,
       [
         session.id,
         session.workerId || 'default',
+        session.idempotencyKey || null,
         session.createdAt,
         session.consentGiven,
         session.language,
@@ -63,13 +83,28 @@ export class PostgresDataStore implements IDataStore {
         JSON.stringify(session.chunkStatus),
         session.extractorUsed,
         session.visitsMentioned ?? null,
-        session.status
+        session.status,
+        session.conversationState || 'IDLE',
+        JSON.stringify(session.history || []),
+        session.currentQuestion ?? null,
+        JSON.stringify(session.askedQuestions || []),
+        JSON.stringify(session.answeredQuestions || []),
+        JSON.stringify(session.missingFieldsSummary || [])
       ]
     );
   }
 
   public async getSession(id: string): Promise<Session | null> {
     const res = await this.pool.query('SELECT * FROM sessions WHERE id = $1', [id]);
+    if (res.rows.length === 0) return null;
+    return this.mapSession(res.rows[0]);
+  }
+
+  public async getSessionByIdempotencyKey(workerId: string, idempotencyKey: string): Promise<Session | null> {
+    const res = await this.pool.query(
+      'SELECT * FROM sessions WHERE worker_id = $1 AND idempotency_key = $2 LIMIT 1',
+      [workerId || 'default', idempotencyKey]
+    );
     if (res.rows.length === 0) return null;
     return this.mapSession(res.rows[0]);
   }
@@ -82,38 +117,50 @@ export class PostgresDataStore implements IDataStore {
   }
 
   public async deleteSession(id: string): Promise<boolean> {
+    await this.pool.query('DELETE FROM followups WHERE session_id = $1', [id]);
     const res = await this.pool.query('DELETE FROM sessions WHERE id = $1', [id]);
     return (res.rowCount || 0) > 0;
   }
 
   public async saveRecords(records: BeneficiaryRecord[]): Promise<void> {
-    for (const r of records) {
-      await this.pool.query(
-        `INSERT INTO records (id, session_id, worker_id, segment_offsets, segment_transcript, status, fields, danger_flags, issues, corrections, created_at, updated_at, confirmed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12)
-         ON CONFLICT (id) DO UPDATE SET
-           status = EXCLUDED.status,
-           fields = EXCLUDED.fields,
-           danger_flags = EXCLUDED.danger_flags,
-           issues = EXCLUDED.issues,
-           corrections = EXCLUDED.corrections,
-           updated_at = NOW(),
-           confirmed_at = EXCLUDED.confirmed_at`,
-        [
-          r.id,
-          r.sessionId,
-          r.workerId || 'default',
-          JSON.stringify(r.segmentOffsets),
-          r.segmentTranscript,
-          r.status,
-          JSON.stringify(r.fields),
-          JSON.stringify(r.dangerFlags),
-          JSON.stringify(r.issues),
-          JSON.stringify(r.corrections),
-          r.createdAt || new Date().toISOString(),
-          r.confirmedAt || null
-        ]
-      );
+    if (records.length === 0) return;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const r of records) {
+        await client.query(
+          `INSERT INTO records (id, session_id, worker_id, segment_offsets, segment_transcript, status, fields, danger_flags, issues, corrections, created_at, updated_at, confirmed_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12)
+           ON CONFLICT (id) DO UPDATE SET
+             status = EXCLUDED.status,
+             fields = EXCLUDED.fields,
+             danger_flags = EXCLUDED.danger_flags,
+             issues = EXCLUDED.issues,
+             corrections = EXCLUDED.corrections,
+             updated_at = NOW(),
+             confirmed_at = EXCLUDED.confirmed_at`,
+          [
+            r.id,
+            r.sessionId,
+            r.workerId || 'default',
+            JSON.stringify(r.segmentOffsets),
+            r.segmentTranscript,
+            r.status,
+            JSON.stringify(r.fields),
+            JSON.stringify(r.dangerFlags),
+            JSON.stringify(r.issues),
+            JSON.stringify(r.corrections),
+            r.createdAt || new Date().toISOString(),
+            r.confirmedAt || null
+          ]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
   }
 
@@ -321,6 +368,7 @@ export class PostgresDataStore implements IDataStore {
     return {
       id: r.id,
       workerId: r.worker_id,
+      idempotencyKey: r.idempotency_key || undefined,
       createdAt: new Date(r.created_at).toISOString(),
       consentGiven: r.consent_given,
       language: r.language,
@@ -328,7 +376,13 @@ export class PostgresDataStore implements IDataStore {
       chunkStatus: r.chunk_status,
       extractorUsed: r.extractor_used,
       visitsMentioned: r.visits_mentioned ?? undefined,
-      status: r.status
+      status: r.status,
+      conversationState: r.conversation_state || undefined,
+      history: Array.isArray(r.history) && r.history.length > 0 ? r.history : undefined,
+      currentQuestion: r.current_question || undefined,
+      askedQuestions: Array.isArray(r.asked_questions) && r.asked_questions.length > 0 ? r.asked_questions : undefined,
+      answeredQuestions: Array.isArray(r.answered_questions) && r.answered_questions.length > 0 ? r.answered_questions : undefined,
+      missingFieldsSummary: Array.isArray(r.missing_fields_summary) && r.missing_fields_summary.length > 0 ? r.missing_fields_summary : undefined
     };
   }
 

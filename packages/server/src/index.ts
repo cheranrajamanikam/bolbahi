@@ -13,7 +13,7 @@ for (const candidate of [
   }
 }
 
-import { JsonFileDataStore, IDataStore } from './storage.js';
+import { JsonFileDataStore, UnavailableDataStore, IDataStore } from './storage.js';
 import { PostgresDataStore } from './db/postgres-store.js';
 import { SarvamSTTProvider, MockSTTProvider, STTProvider } from './stt-service.js';
 import { SarvamTTSService } from './tts-service.js';
@@ -25,6 +25,8 @@ import { createApp } from './app.js';
 async function bootstrap() {
   const PORT = parseInt(process.env.PORT || '3000', 10);
   const DATA_DIR = process.env.DATA_DIR || './data';
+  const isProd = process.env.NODE_ENV === 'production';
+  const allowJsonInProd = process.env.ALLOW_JSON_IN_PRODUCTION === 'true';
 
   let store: IDataStore;
   if (process.env.DATABASE_URL) {
@@ -34,9 +36,17 @@ async function bootstrap() {
       store = pgStore;
       console.log('🐘 PostgreSQL + pgvector connected and migrated');
     } catch (err: any) {
-      console.error('⚠️ PostgreSQL connection failed, falling back to local JSON store:', err.message);
-      store = new JsonFileDataStore(DATA_DIR);
+      if (isProd && !allowJsonInProd) {
+        console.error('❌ Production PostgreSQL connection failed (NOT READY):', err.message);
+        store = new UnavailableDataStore(`PostgreSQL connection failed: ${err.message}`);
+      } else {
+        console.error('⚠️ PostgreSQL connection failed, falling back to local JSON store (dev):', err.message);
+        store = new JsonFileDataStore(DATA_DIR);
+      }
     }
+  } else if (isProd && !allowJsonInProd) {
+    console.error('❌ Production DATABASE_URL is missing (NOT READY).');
+    store = new UnavailableDataStore('DATABASE_URL is not configured in production.');
   } else {
     store = new JsonFileDataStore(DATA_DIR);
   }

@@ -31,9 +31,9 @@ export const DANGER_RULES: DangerSignRule[] = [
     sourceUrl: 'https://nhm.gov.in/images/pdf/Dakshata_Implementation/GoI_Recommended_Casesheets_LR_Register_Reporting_Tool/Case-sheet-L2.pdf',
     keywords: ['bleeding', 'khoon', 'raktasrav', 'rakthasrava', 'rathapokku', 'రక్తస్రావం', 'இரத்தப்போக்கு', 'രക്തസ്രാവം'],
     patterns: [
-      /(vaginal\s+bleeding|heavy\s+bleeding|bleeding\s+ho\s+rahi|khoon\s+aa\s+raha|khoon\s+gir|raktasrav|खून)/i,
+      /(vaginal\s+bleeding|heavy\s+bleeding|bleeding\s+ho\s+rahi|khoon\s+aa\s+raha|khoon\s+gir|raktasrav|खून\s+(?:आ|गिर|बह))/i,
       /(rakthasrava|raktha\s+hoguttide|ರಕ್ತಸ್ರಾವ|రక్తస్రావం|rathapokku|ratham\s+varugirathu|இரத்தப்போக்கு|rakthasravam|രക്തസ്രാവം)/i,
-      /(bleeding|khoon)/i
+      /(?<!nose\s)(?<!gum\s)\bbleeding\b(?!\s+(?:gums?|nose))/i
     ],
     guidanceText: 'Per MoHFW guidance, inform the ANM or refer immediately for maternal hemorrhage risk.'
   },

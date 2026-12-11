@@ -8,7 +8,8 @@ import {
   getAajKaHisaab,
   getAiSummary,
   getHealthIntegrations,
-  listRecords
+  listRecords,
+  synthesizeSpeech
 } from '../api';
 import {
   Mic,
@@ -56,7 +57,7 @@ function getTimeGreeting(): string {
 }
 
 function getTodayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
 
 function getWeekDays() {
@@ -86,6 +87,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 }) => {
   const t = translations[lang] || translations.hi;
   const [allRecords, setAllRecords] = useState<BeneficiaryRecord[]>([]);
+  const [hasLoadedRecords, setHasLoadedRecords] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedMsg, setCopiedMsg] = useState(false);
   const [hisaab, setHisaab] = useState<{
     date: string;
     totalVisitEntries: number;
@@ -114,6 +118,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         getAajKaHisaab()
       ]);
       setAllRecords(recs);
+      setHasLoadedRecords(true);
       setHisaab(today);
     } catch {
       // Ignored if offline
@@ -151,18 +156,37 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
   };
 
-  const handlePlaySummary = (textToSpeak: string) => {
-    if (!textToSpeak || !('speechSynthesis' in window)) return;
+  const handlePlaySummary = async (textToSpeak: string) => {
+    if (!textToSpeak) return;
     if (isPlayingAudio) {
-      window.speechSynthesis.cancel();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      setIsPlayingAudio(false);
+      return;
+    }
+    setIsPlayingAudio(true);
+    const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
+    const bcp47 = map[lang] || 'hi-IN';
+
+    try {
+      const ttsRes = await synthesizeSpeech(textToSpeak, bcp47, 1.0);
+      if (ttsRes.provider === 'sarvam' && ttsRes.audioBase64) {
+        const audio = new Audio(`data:${ttsRes.mimeType || 'audio/wav'};base64,${ttsRes.audioBase64}`);
+        audio.onended = () => setIsPlayingAudio(false);
+        audio.onerror = () => setIsPlayingAudio(false);
+        await audio.play();
+        return;
+      }
+    } catch {
+      // Fallback to browser SpeechSynthesis below
+    }
+
+    if (!('speechSynthesis' in window)) {
       setIsPlayingAudio(false);
       return;
     }
     window.speechSynthesis.cancel();
-    setIsPlayingAudio(true);
     const u = new SpeechSynthesisUtterance(textToSpeak);
-    const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
-    u.lang = map[lang] || 'hi-IN';
+    u.lang = bcp47;
     u.onend = () => setIsPlayingAudio(false);
     u.onerror = () => setIsPlayingAudio(false);
     window.speechSynthesis.speak(u);
@@ -170,27 +194,44 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const handleCopySummary = (text: string) => {
     navigator.clipboard?.writeText(text);
+    setCopiedMsg(true);
+    setTimeout(() => setCopiedMsg(false), 2000);
   };
 
   const handleConfirmFollowUp = async (id: string) => {
-    await confirmFollowUp(id);
-    loadDashboardData();
+    setActionError(null);
+    try {
+      await confirmFollowUp(id);
+      loadDashboardData();
+    } catch (e: any) {
+      setActionError(e.message || 'Could not confirm follow-up');
+    }
   };
 
   const handleCompleteFollowUp = async (id: string) => {
-    await completeFollowUp(id);
-    loadDashboardData();
+    setActionError(null);
+    try {
+      await completeFollowUp(id);
+      loadDashboardData();
+    } catch (e: any) {
+      setActionError(e.message || 'Could not complete follow-up');
+    }
   };
 
   const handleAcknowledgeFlag = async (flagId: string) => {
-    const res = await acknowledgeDangerFlag(flagId);
-    if (onRecordsUpdated) {
-      onRecordsUpdated(records.map((r) => (r.id === res.record.id ? res.record : r)));
+    setActionError(null);
+    try {
+      const res = await acknowledgeDangerFlag(flagId);
+      if (onRecordsUpdated) {
+        onRecordsUpdated(records.map((r) => (r.id === res.record.id ? res.record : r)));
+      }
+      loadDashboardData();
+    } catch (e: any) {
+      setActionError(e.message || 'Could not acknowledge alert');
     }
-    loadDashboardData();
   };
 
-  const effectiveRecords = allRecords.length > 0 ? allRecords : records;
+  const effectiveRecords = hasLoadedRecords ? allRecords : records;
   const totalCaptured = effectiveRecords.length;
   const incompleteTotal = effectiveRecords.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
   const awaitingTotal = effectiveRecords.filter((r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation').length;
@@ -457,12 +498,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     <OdometerNumber value={stat.value} />
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>{stat.sub}</div>
-                  {/* Sparkline stub */}
-                  <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 18, marginTop: 10 }}>
-                    {[0.3, 0.5, 0.4, 0.7, 0.6, 0.8, stat.value > 0 ? 1 : 0.1].map((h, i) => (
-                      <div key={i} style={{ flex: 1, height: `${h * 100}%`, borderRadius: 2, background: stat.color, opacity: 0.25 + h * 0.4 }} />
-                    ))}
-                  </div>
                 </div>
               );
             })}
@@ -534,7 +569,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <span>{isPlayingAudio ? 'Stop' : 'Listen'}</span>
             </button>
             <button onClick={() => handleCopySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 36 }}>
-              <Copy size={14} /> Copy
+              <Copy size={14} /> {copiedMsg ? 'Copied' : 'Copy'}
             </button>
             <button onClick={() => onNavigate('register')} className="btn-primary" style={{ minHeight: 36, background: '#E2573F', border: 'none' }}>
               <FileSpreadsheet size={14} /> Open Register
@@ -583,6 +618,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       </div>
 
       {/* Follow-Up Tracker & Danger Flags */}
+      {actionError && (
+        <div className="badge badge-danger" style={{ width: '100%', padding: '10px 14px', borderRadius: 10, marginBottom: 14 }}>
+          {actionError}
+        </div>
+      )}
       <div className="grid-2" style={{ marginBottom: 22 }}>
         <div className="glass-panel" style={{ padding: 20 }}>
           <h3 style={{ fontSize: '1rem', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>

@@ -5,6 +5,7 @@ import {
   applyRecordCorrection,
   confirmRecordApi,
   patchRecord,
+  synthesizeSpeech,
   undoRecordCorrection
 } from '../api';
 import {
@@ -56,9 +57,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     beneficiaryType: BeneficiaryType | '';
     place: string;
     followUpText: string;
-  }>({ name: '', beneficiaryType: '', place: '', followUpText: '' });
+    gestationValue: string;
+    gestationUnit: 'months' | 'weeks';
+    ageValue: string;
+    ageUnit: 'days' | 'weeks' | 'months' | 'years';
+  }>({ name: '', beneficiaryType: '', place: '', followUpText: '', gestationValue: '', gestationUnit: 'months', ageValue: '', ageUnit: 'days' });
   const [processingRecordId, setProcessingRecordId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const sortedRecords = [...records].sort((a, b) => {
     const aBlocking = a.issues.some((i) => i.severity === 'blocking');
@@ -68,13 +74,33 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     return 0;
   });
 
-  const handleReadBack = (record: BeneficiaryRecord) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+  const handleReadBack = async (record: BeneficiaryRecord) => {
+    setErrorMessage(null);
     setReadingRecordId(record.id);
-    const utterance = new SpeechSynthesisUtterance(formatRecordForReadback(record, lang));
+    const text = formatRecordForReadback(record, lang);
     const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
-    utterance.lang = map[lang] || 'hi-IN';
+    const bcp47 = map[lang] || 'hi-IN';
+
+    try {
+      const ttsRes = await synthesizeSpeech(text, bcp47, 1.0);
+      if (ttsRes.provider === 'sarvam' && ttsRes.audioBase64) {
+        const audio = new Audio(`data:${ttsRes.mimeType || 'audio/wav'};base64,${ttsRes.audioBase64}`);
+        audio.onended = () => setReadingRecordId(null);
+        audio.onerror = () => setReadingRecordId(null);
+        await audio.play();
+        return;
+      }
+    } catch {
+      // Fallback to browser SpeechSynthesis below
+    }
+
+    if (!('speechSynthesis' in window)) {
+      setReadingRecordId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = bcp47;
     utterance.rate = 0.92;
     utterance.onend = () => setReadingRecordId(null);
     utterance.onerror = () => setReadingRecordId(null);
@@ -82,29 +108,43 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   };
 
   const startEdit = (record: BeneficiaryRecord) => {
+    setErrorMessage(null);
     setEditingRecordId(record.id);
     setEditForm({
       name: record.fields.name?.value || '',
       beneficiaryType: record.fields.beneficiaryType?.value || '',
       place: record.fields.place?.value || '',
-      followUpText: record.fields.followUp?.value.text || ''
+      followUpText: record.fields.followUp?.value.text || '',
+      gestationValue: record.fields.gestation ? String(record.fields.gestation.value.value) : '',
+      gestationUnit: record.fields.gestation?.value.unit || 'months',
+      ageValue: record.fields.age ? String(record.fields.age.value.value) : '',
+      ageUnit: record.fields.age?.value.unit || 'days'
     });
   };
 
   const handleSavePartial = async (recordId: string) => {
     setProcessingRecordId(recordId);
+    setErrorMessage(null);
     try {
+      const gNum = Number(editForm.gestationValue);
+      const aNum = Number(editForm.ageValue);
       const res = await patchRecord(recordId, {
         name: editForm.name,
         beneficiaryType: editForm.beneficiaryType || undefined,
         place: editForm.place,
+        gestation: editForm.gestationValue && gNum > 0
+          ? { value: gNum, unit: editForm.gestationUnit, raw: `${gNum} ${editForm.gestationUnit}` }
+          : undefined,
+        age: editForm.ageValue && aNum > 0
+          ? { value: aNum, unit: editForm.ageUnit, raw: `${aNum} ${editForm.ageUnit}` }
+          : undefined,
         followUp: editForm.followUpText ? { text: editForm.followUpText } : undefined
       });
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setEditingRecordId(null);
       setStatusMessage('Partial changes saved safely. Original transcript preserved.');
     } catch (err: any) {
-      alert('Failed to save partial edits: ' + err.message);
+      setErrorMessage('Failed to save partial edits: ' + err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -114,13 +154,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     const text = (correctionInputs[recordId] || '').trim();
     if (!text) return;
     setProcessingRecordId(recordId);
+    setErrorMessage(null);
     try {
       const res = await applyRecordCorrection(recordId, text, 'text');
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setCorrectionInputs((prev) => ({ ...prev, [recordId]: '' }));
       setStatusMessage('Correction applied and audit history updated.');
     } catch (err: any) {
-      alert('Failed to apply correction: ' + err.message);
+      setErrorMessage('Failed to apply correction: ' + err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -128,12 +169,13 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
   const handleUndo = async (recordId: string) => {
     setProcessingRecordId(recordId);
+    setErrorMessage(null);
     try {
       const res = await undoRecordCorrection(recordId);
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setStatusMessage('Reverted last correction.');
     } catch (err: any) {
-      alert('Undo failed: ' + err.message);
+      setErrorMessage('Undo failed: ' + err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -141,29 +183,33 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
   const handleConfirm = async (recordId: string) => {
     setProcessingRecordId(recordId);
+    setErrorMessage(null);
     try {
       const res = await confirmRecordApi(recordId);
       if (!res.success) {
-        alert(res.error?.blockingReasons?.join('\n') || 'Record still has missing required details.');
-        onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
+        setErrorMessage(res.error?.blockingReasons?.join(' | ') || 'Record still has missing required details.');
+        if (res.record?.id) {
+          onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
+        }
         return;
       }
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setStatusMessage('Record officially confirmed!');
     } catch (err: any) {
-      alert('Confirmation failed: ' + err.message);
+      setErrorMessage('Confirmation failed: ' + err.message);
     } finally {
       setProcessingRecordId(null);
     }
   };
 
   const handleAcknowledgeFlag = async (flagId: string) => {
+    setErrorMessage(null);
     try {
       const res = await acknowledgeDangerFlag(flagId);
       onRecordsUpdated(records.map((r) => (r.id === res.record.id ? res.record : r)));
       setStatusMessage('Danger flag acknowledged (ANM informed).');
     } catch (err: any) {
-      alert('Failed to acknowledge flag: ' + err.message);
+      setErrorMessage('Failed to acknowledge flag: ' + err.message);
     }
   };
 
@@ -209,6 +255,13 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         <div className="badge badge-success" style={{ width: '100%', padding: '10px 14px', borderRadius: 8, marginBottom: 16, justifyContent: 'flex-start' }}>
           <CheckCircle2 size={16} />
           <span>{statusMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="badge badge-danger" style={{ width: '100%', padding: '10px 14px', borderRadius: 8, marginBottom: 16, justifyContent: 'flex-start', whiteSpace: 'normal' }}>
+          <AlertTriangle size={16} />
+          <span>{errorMessage}</span>
         </div>
       )}
 
@@ -322,6 +375,30 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         <div>
                           <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Follow-up Note</label>
                           <input type="text" value={editForm.followUpText} onChange={(e) => setEditForm({ ...editForm, followUpText: e.target.value })} placeholder="e.g. Visit next week" />
+                        </div>
+                      </div>
+                      <div className="grid-2" style={{ gap: 10 }}>
+                        <div>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Gestation (Pregnant Woman)</label>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <input type="number" min={1} max={44} value={editForm.gestationValue} onChange={(e) => setEditForm({ ...editForm, gestationValue: e.target.value })} placeholder="e.g. 7" style={{ flex: 1 }} />
+                            <select value={editForm.gestationUnit} onChange={(e) => setEditForm({ ...editForm, gestationUnit: e.target.value as 'months' | 'weeks' })} style={{ width: 'auto' }}>
+                              <option value="months">months</option>
+                              <option value="weeks">weeks</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Age (Newborn / Child)</label>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <input type="number" min={1} max={180} value={editForm.ageValue} onChange={(e) => setEditForm({ ...editForm, ageValue: e.target.value })} placeholder="e.g. 14" style={{ flex: 1 }} />
+                            <select value={editForm.ageUnit} onChange={(e) => setEditForm({ ...editForm, ageUnit: e.target.value as any })} style={{ width: 'auto' }}>
+                              <option value="days">days</option>
+                              <option value="weeks">weeks</option>
+                              <option value="months">months</option>
+                              <option value="years">years</option>
+                            </select>
+                          </div>
                         </div>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

@@ -3,7 +3,7 @@ import request from 'supertest';
 import fs from 'fs';
 import path from 'path';
 import { createApp } from '../src/app.js';
-import { JsonFileDataStore } from '../src/storage.js';
+import { JsonFileDataStore, UnavailableDataStore } from '../src/storage.js';
 import { MockSTTProvider } from '../src/stt-service.js';
 
 describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
@@ -156,5 +156,86 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(keys).toContain('backend');
     expect(keys).toContain('serverAuth');
     expect(keys).toContain('frontendConnectivity');
+  });
+
+  it('6. Strict worker isolation blocks cross-worker read/patch/delete and default leaks (B-04)', async () => {
+    const regA = await request(app).post('/api/auth/register').set('x-bolbahi-access-code', accessCode)
+      .send({ name: 'Worker A', phone: '9000000001', role: 'ASHA', pin: '1234' });
+    const regB = await request(app).post('/api/auth/register').set('x-bolbahi-access-code', accessCode)
+      .send({ name: 'Worker B', phone: '9000000002', role: 'ASHA', pin: '1234' });
+    const tokA = regA.body.token;
+    const tokB = regB.body.token;
+
+    const sessA = await request(app).post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode).set('x-worker-token', tokA)
+      .send({ consentGiven: true, language: 'hinglish', transcript: 'Sunita ke ghar gaye 7 mahine ki garbhwati.' });
+    const recId = sessA.body.records[0].id;
+
+    // Default worker must NOT see Worker A records
+    const defRecs = await request(app).get('/api/records?view=all').set('x-bolbahi-access-code', accessCode);
+    expect(defRecs.body.length).toBe(0);
+
+    // Worker B must get 403 on Worker A record and session
+    const patchB = await request(app).patch(`/api/records/${recId}`)
+      .set('x-bolbahi-access-code', accessCode).set('x-worker-token', tokB)
+      .send({ place: 'Hacked' });
+    expect(patchB.status).toBe(403);
+
+    const getSessB = await request(app).get(`/api/sessions/${sessA.body.session.id}`)
+      .set('x-bolbahi-access-code', accessCode).set('x-worker-token', tokB);
+    expect(getSessB.status).toBe(403);
+  });
+
+  it('7. Enforces explicit consent and idempotency keys on sessions & turns (B-07, B-09)', async () => {
+    const noConsent = await request(app).post('/api/sessions').set('x-bolbahi-access-code', accessCode)
+      .send({ consentGiven: false, language: 'en', transcript: 'Visited Lakshmi today.' });
+    expect(noConsent.status).toBe(400);
+    expect(noConsent.body.error.code).toBe('CONSENT_REQUIRED');
+
+    const turnNoConsent = await request(app).post('/api/assistant/turn').set('x-bolbahi-access-code', accessCode)
+      .send({ consentGiven: false, message: 'Visited Lakshmi today.', language: 'en' });
+    expect(turnNoConsent.status).toBe(400);
+
+    const k = 'idemp-test-key-1';
+    const s1 = await request(app).post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode).set('x-idempotency-key', k)
+      .send({ consentGiven: true, language: 'en', transcript: 'Visited Sunita 7 months pregnant.' });
+    const s2 = await request(app).post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode).set('x-idempotency-key', k)
+      .send({ consentGiven: true, language: 'en', transcript: 'Visited Sunita 7 months pregnant.' });
+    expect(s1.status).toBe(201);
+    expect(s2.status).toBe(200);
+    expect(s2.body.session.id).toBe(s1.body.session.id);
+    expect(s2.body.deduplicated).toBe(true);
+  });
+
+  it('8. UnavailableDataStore reports 503 NOT READY instead of silent JSON fallback (B-02)', async () => {
+    const downApp = createApp(new UnavailableDataStore('PG offline'), new MockSTTProvider());
+    const h = await request(downApp).get('/api/health');
+    expect(h.status).toBe(503);
+    expect(h.body.status).toBe('not_ready');
+    const r = await request(downApp).get('/api/records').set('x-bolbahi-access-code', accessCode);
+    expect(r.status).toBe(503);
+    expect(r.body.error.code).toBe('STORAGE_UNAVAILABLE');
+  });
+
+  it('9. Memory roundtrip-test passes and PII filter blocks clinical terms (B-16)', async () => {
+    const rt = await request(app).post('/api/memory/roundtrip-test').set('x-bolbahi-access-code', accessCode);
+    expect(rt.status).toBe(200);
+    expect(rt.body.ok).toBe(true);
+
+    const pii = await request(app).post('/api/memory').set('x-bolbahi-access-code', accessCode)
+      .send({ kind: 'term', text: 'High blood pressure in patient' });
+    expect(pii.status).toBe(400);
+  });
+
+  it('10. Health check is exempt from rate limiter (B-01)', async () => {
+    process.env.RATE_LIMIT_MAX_REQUESTS = '2';
+    const limitedApp = createApp(new JsonFileDataStore(testDataDir), new MockSTTProvider());
+    for (let i = 0; i < 5; i++) {
+      const res = await request(limitedApp).get('/api/health');
+      expect(res.status).toBe(200);
+    }
+    delete process.env.RATE_LIMIT_MAX_REQUESTS;
   });
 });

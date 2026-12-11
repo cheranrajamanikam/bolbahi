@@ -28,6 +28,8 @@ export interface AssistantTurnInput {
   sessionId?: string;
   message: string;
   language: SupportedLanguage;
+  consentGiven?: boolean;
+  idempotencyKey?: string;
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
 }
 
@@ -155,6 +157,18 @@ export async function processAssistantTurn(
   const actions: AssistantAction[] = [];
 
   let session = input.sessionId ? await store.getSession(input.sessionId) : null;
+  if (session && (session.workerId || 'default') !== input.workerId) {
+    const err: any = new Error('Forbidden: session belongs to another worker.');
+    err.status = 403;
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+  if (!session && input.consentGiven === false) {
+    const err: any = new Error('Explicit worker consent is required before starting a debrief session.');
+    err.status = 400;
+    err.code = 'CONSENT_REQUIRED';
+    throw err;
+  }
   const existingRecords: BeneficiaryRecord[] = session
     ? await store.getRecordsBySession(session.id)
     : [];
@@ -218,8 +232,9 @@ export async function processAssistantTurn(
     session = {
       id: sessionId,
       workerId: input.workerId,
+      idempotencyKey: input.idempotencyKey,
       createdAt: nowIso,
-      consentGiven: true,
+      consentGiven: input.consentGiven !== false,
       language: input.language,
       transcript: cleanMsg,
       chunkStatus: { total: 1, processed: 1, failed: 0 },

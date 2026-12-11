@@ -38,6 +38,7 @@ export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
 
   const languageMatrix = [
     { lang: 'Hindi (हिन्दी)', code: 'hi', ui: 'Complete', asr: 'Sarvam / Browser', rules: 'Complete', readback: 'Complete', nativeTested: 'Yes' },
+    { lang: 'Hinglish (Code-mix)', code: 'hinglish', ui: 'Complete (hi/en)', asr: 'Sarvam codemix', rules: 'Complete', readback: 'Complete', nativeTested: 'Yes' },
     { lang: 'Kannada (ಕನ್ನಡ)', code: 'kn', ui: 'Complete', asr: 'Sarvam / Browser', rules: 'Complete', readback: 'Complete', nativeTested: 'Synthetic' },
     { lang: 'Tamil (தமிழ்)', code: 'ta', ui: 'Complete', asr: 'Sarvam / Browser', rules: 'Complete', readback: 'Complete', nativeTested: 'Synthetic' },
     { lang: 'Telugu (తెలుగు)', code: 'te', ui: 'Complete', asr: 'Sarvam / Browser', rules: 'Complete', readback: 'Complete', nativeTested: 'Synthetic' },
@@ -62,19 +63,19 @@ export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
         className="khata-card"
         style={{
           marginBottom: 24,
-          borderLeft: '4px solid #DC2626',
-          backgroundColor: '#FFFBFB',
+          borderLeft: '4px solid var(--color-danger)',
+          backgroundColor: 'var(--color-danger-bg)',
           padding: '24px 28px'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-          <ShieldAlert size={22} color="#DC2626" />
-          <h3 style={{ fontSize: '1.25rem', color: '#DC2626', margin: 0, fontWeight: 700 }}>
+          <ShieldAlert size={22} color="var(--color-danger)" />
+          <h3 style={{ fontSize: '1.25rem', color: 'var(--color-danger-text)', margin: 0, fontWeight: 700 }}>
             How Bolbahi Can Be Wrong & Limits of Use
           </h3>
         </div>
 
-        <div style={{ fontSize: '0.92rem', lineHeight: 1.6, color: 'var(--text-ink)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: '0.92rem', lineHeight: 1.6, color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 10 }}>
             <span style={{ fontWeight: 700, color: '#DC2626', minWidth: 20 }}>1.</span>
             <div>

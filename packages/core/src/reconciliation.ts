@@ -26,7 +26,12 @@ export function reconcileSession(
   const recordsFound = records.length;
   const recordsConfirmed = records.filter(r => r.status === 'confirmed').length;
   const recordsIncomplete = records.filter(r =>
-    r.status === 'draft' && r.issues.some(i => i.severity === 'blocking')
+    r.status !== 'confirmed' && (
+      r.status === 'incomplete' ||
+      r.status === 'captured' ||
+      r.status === 'draft' ||
+      r.issues.some(i => i.severity === 'blocking')
+    )
   ).length;
 
   let matches = true;

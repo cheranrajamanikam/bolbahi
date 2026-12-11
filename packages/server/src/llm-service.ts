@@ -40,7 +40,7 @@ export class LLMService {
         provider: 'gemini',
         baseUrl: process.env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai',
         apiKey: sanitizeKey(process.env.GEMINI_API_KEY || process.env.LLM_API_KEY),
-        model: process.env.GEMINI_MODEL || process.env.LLM_MODEL || 'gemini-4-hydrogen'
+        model: process.env.GEMINI_MODEL || process.env.LLM_MODEL || 'gemini-3.5-flash-lite'
       };
     }
     if (provider === 'openai') {
@@ -89,42 +89,52 @@ export class LLMService {
 
     let lastError = 'LLM request failed';
     for (const cfg of candidates) {
-      try {
-        const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cfg.apiKey}`
-          },
-          body: JSON.stringify({
-            model: cfg.model,
-            messages: params.messages,
-            max_tokens: params.maxTokens ?? 800,
-            temperature: params.temperature ?? 0.1,
-            ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {})
-          }),
-          signal: AbortSignal.timeout(15000)
-        });
-
-        const data = (await res.json()) as any;
-        if (!res.ok) {
-          lastError = `${cfg.provider} HTTP ${res.status}: ${data?.error?.message || 'Request failed'}`;
-          continue;
+      const retryDelays = [0, 500, 1200];
+      for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+        if (retryDelays[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, retryDelays[attempt]));
         }
+        try {
+          const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cfg.apiKey}`
+            },
+            body: JSON.stringify({
+              model: cfg.model,
+              messages: params.messages,
+              max_tokens: params.maxTokens ?? 800,
+              temperature: params.temperature ?? 0.1,
+              ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {})
+            }),
+            signal: AbortSignal.timeout(15000)
+          });
 
-        const content = data?.choices?.[0]?.message?.content?.trim();
-        if (!content) {
-          lastError = `${cfg.provider} returned empty content`;
-          continue;
+          const data = (await res.json().catch(() => ({}))) as any;
+          if (!res.ok) {
+            lastError = `${cfg.provider} HTTP ${res.status}: ${data?.error?.message || 'Request failed'}`;
+            if ((res.status === 429 || res.status === 503) && attempt < retryDelays.length - 1) {
+              continue;
+            }
+            break;
+          }
+
+          const content = data?.choices?.[0]?.message?.content?.trim();
+          if (!content) {
+            lastError = `${cfg.provider} returned empty content`;
+            break;
+          }
+
+          return {
+            content,
+            provider: cfg.provider,
+            model: cfg.model
+          };
+        } catch (err: any) {
+          lastError = `${cfg.provider}: ${err.message}`;
+          if (attempt < retryDelays.length - 1) continue;
         }
-
-        return {
-          content,
-          provider: cfg.provider,
-          model: cfg.model
-        };
-      } catch (err: any) {
-        lastError = `${cfg.provider}: ${err.message}`;
       }
     }
 
@@ -154,6 +164,18 @@ export class LLMService {
       const latencyMs = Date.now() - t0;
 
       if (res.ok) {
+        const body = await res.json().catch(() => ({})) as any;
+        const modelIds: string[] = Array.isArray(body?.data)
+          ? body.data.map((m: any) => String(m.id || '').replace(/^models\//, ''))
+          : [];
+        if (modelIds.length > 0 && !modelIds.includes(cfg.model)) {
+          return {
+            status: 'DEGRADED',
+            configured: true,
+            latencyMs,
+            error: `Configured model "${cfg.model}" not found in provider model list.`
+          };
+        }
         return {
           status: 'HEALTHY',
           configured: true,

@@ -14,10 +14,13 @@ export interface AuditLogInput {
 
 export interface IDataStore {
   isPostgres?: boolean;
+  isUnavailable?: boolean;
+  unavailableReason?: string;
 
   // Sessions
   saveSession(session: Session): Promise<void>;
   getSession(id: string): Promise<Session | null>;
+  getSessionByIdempotencyKey?(workerId: string, idempotencyKey: string): Promise<Session | null>;
   listSessions(workerId?: string): Promise<Session[]>;
   deleteSession(id: string): Promise<boolean>;
 
@@ -60,6 +63,7 @@ export class JsonFileDataStore implements IDataStore {
   private workersFile: string;
   private followupsFile: string;
   private auditFile: string;
+  private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(dataDir: string = './data') {
     this.dataDir = path.resolve(dataDir);
@@ -125,25 +129,38 @@ export class JsonFileDataStore implements IDataStore {
   }
 
   private writeJson<T>(filePath: string, data: T): void {
-    const tmpPath = `${filePath}.tmp`;
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
     fs.renameSync(tmpPath, filePath);
   }
 
+  private withWriteLock<T>(fn: () => Promise<T> | T): Promise<T> {
+    const run = this.writeQueue.then(() => fn());
+    this.writeQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   public async saveSession(session: Session): Promise<void> {
-    const list = this.readJson<Session[]>(this.sessionsFile);
-    const idx = list.findIndex((s) => s.id === session.id);
-    if (idx >= 0) {
-      list[idx] = session;
-    } else {
-      list.unshift(session);
-    }
-    this.writeJson(this.sessionsFile, list);
+    return this.withWriteLock(() => {
+      const list = this.readJson<Session[]>(this.sessionsFile);
+      const idx = list.findIndex((s) => s.id === session.id);
+      if (idx >= 0) {
+        list[idx] = session;
+      } else {
+        list.unshift(session);
+      }
+      this.writeJson(this.sessionsFile, list);
+    });
   }
 
   public async getSession(id: string): Promise<Session | null> {
     const list = this.readJson<Session[]>(this.sessionsFile);
     return list.find((s) => s.id === id) || null;
+  }
+
+  public async getSessionByIdempotencyKey(workerId: string, idempotencyKey: string): Promise<Session | null> {
+    const list = this.readJson<Session[]>(this.sessionsFile);
+    return list.find((s) => (s.workerId || 'default') === workerId && s.idempotencyKey === idempotencyKey) || null;
   }
 
   public async listSessions(workerId?: string): Promise<Session[]> {
@@ -153,31 +170,38 @@ export class JsonFileDataStore implements IDataStore {
   }
 
   public async deleteSession(id: string): Promise<boolean> {
-    let list = this.readJson<Session[]>(this.sessionsFile);
-    const lenBefore = list.length;
-    list = list.filter((s) => s.id !== id);
-    this.writeJson(this.sessionsFile, list);
-    await this.deleteRecordsBySession(id);
-    return list.length < lenBefore;
+    return this.withWriteLock(async () => {
+      let list = this.readJson<Session[]>(this.sessionsFile);
+      const lenBefore = list.length;
+      list = list.filter((s) => s.id !== id);
+      this.writeJson(this.sessionsFile, list);
+      const records = this.readJson<BeneficiaryRecord[]>(this.recordsFile).filter((r) => r.sessionId !== id);
+      this.writeJson(this.recordsFile, records);
+      const followups = this.readJson<FollowUpItem[]>(this.followupsFile).filter((f) => f.sessionId !== id);
+      this.writeJson(this.followupsFile, followups);
+      return list.length < lenBefore;
+    });
   }
 
   public async saveRecords(records: BeneficiaryRecord[]): Promise<void> {
-    const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
-    for (const r of records) {
-      const now = new Date().toISOString();
-      const enriched: BeneficiaryRecord = {
-        ...r,
-        createdAt: r.createdAt || now,
-        updatedAt: now
-      };
-      const idx = list.findIndex((item) => item.id === r.id);
-      if (idx >= 0) {
-        list[idx] = enriched;
-      } else {
-        list.push(enriched);
+    return this.withWriteLock(() => {
+      const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
+      for (const r of records) {
+        const now = new Date().toISOString();
+        const enriched: BeneficiaryRecord = {
+          ...r,
+          createdAt: r.createdAt || now,
+          updatedAt: now
+        };
+        const idx = list.findIndex((item) => item.id === r.id);
+        if (idx >= 0) {
+          list[idx] = enriched;
+        } else {
+          list.push(enriched);
+        }
       }
-    }
-    this.writeJson(this.recordsFile, list);
+      this.writeJson(this.recordsFile, list);
+    });
   }
 
   public async saveRecord(record: BeneficiaryRecord): Promise<void> {
@@ -315,5 +339,48 @@ export class JsonFileDataStore implements IDataStore {
       this.followupsFile,
       this.readJson<FollowUpItem[]>(this.followupsFile).filter((f) => (f.workerId || 'default') !== workerId)
     );
+  }
+}
+
+export class UnavailableDataStore implements IDataStore {
+  public readonly isPostgres = false;
+  public readonly isUnavailable = true;
+  public readonly unavailableReason: string;
+
+  constructor(reason: string) {
+    this.unavailableReason = reason;
+  }
+
+  private fail(): never {
+    const err: any = new Error(`Database unavailable: ${this.unavailableReason}`);
+    err.status = 503;
+    err.code = 'STORAGE_UNAVAILABLE';
+    throw err;
+  }
+
+  public async saveSession(): Promise<void> { this.fail(); }
+  public async getSession(): Promise<Session | null> { this.fail(); }
+  public async getSessionByIdempotencyKey(): Promise<Session | null> { this.fail(); }
+  public async listSessions(): Promise<Session[]> { this.fail(); }
+  public async deleteSession(): Promise<boolean> { this.fail(); }
+  public async saveRecords(): Promise<void> { this.fail(); }
+  public async saveRecord(): Promise<void> { this.fail(); }
+  public async getRecord(): Promise<BeneficiaryRecord | null> { this.fail(); }
+  public async getRecordsBySession(): Promise<BeneficiaryRecord[]> { this.fail(); }
+  public async listAllRecords(): Promise<BeneficiaryRecord[]> { this.fail(); }
+  public async deleteRecordsBySession(): Promise<void> { this.fail(); }
+  public async saveMemoryItem(): Promise<void> { this.fail(); }
+  public async listMemoryItems(): Promise<MemoryItemWithVector[]> { this.fail(); }
+  public async deleteMemoryItem(): Promise<boolean> { this.fail(); }
+  public async createWorker(): Promise<void> { this.fail(); }
+  public async getWorkerByPhone(): Promise<StoredWorker | null> { this.fail(); }
+  public async getWorkerById(): Promise<StoredWorker | null> { this.fail(); }
+  public async saveFollowUp(): Promise<void> { this.fail(); }
+  public async listFollowUps(): Promise<FollowUpItem[]> { this.fail(); }
+  public async completeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
+  public async logAudit(): Promise<void> { /* non-fatal when DB unavailable */ }
+  public async deleteAllData(): Promise<void> { this.fail(); }
+  public async checkConnection(): Promise<{ ok: boolean; pgvector: boolean; error?: string }> {
+    return { ok: false, pgvector: false, error: this.unavailableReason };
   }
 }

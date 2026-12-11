@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Language, translations } from '../i18n';
 import {
-  getExportCsvUrl,
+  downloadExportCsv,
   listRecords,
   confirmRecordApi,
   patchRecord
@@ -41,6 +41,9 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name'>('newest');
   const [selectedEvidence, setSelectedEvidence] = useState<BeneficiaryRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [editingNameId, setEditingNameId] = useState<string | null>(null);
+  const [editingNameVal, setEditingNameVal] = useState('');
 
   const loadPersistedRecords = async () => {
     setLoading(true);
@@ -90,24 +93,40 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const incompleteCount = allStoredRecords.filter((r) => r.status !== 'confirmed').length;
 
   const handleQuickConfirm = async (record: BeneficiaryRecord) => {
+    setErrorMsg(null);
     try {
       const res = await confirmRecordApi(record.id);
       if (!res.success) {
-        alert(res.error?.blockingReasons?.join('\n') || 'Missing required details. Open Review or Edit first.');
+        setErrorMsg(res.error?.blockingReasons?.join(' | ') || 'Missing required details. Open Review or Edit first.');
         return;
       }
       await loadPersistedRecords();
       onRecordsUpdated(sessionRecords.map((r) => (r.id === record.id ? res.record : r)));
     } catch (err: any) {
-      alert(err.message);
+      setErrorMsg(err.message);
     }
   };
 
-  const handleQuickAddName = async (record: BeneficiaryRecord) => {
-    const name = window.prompt('Enter beneficiary name:', record.fields.name?.value || '');
-    if (name === null) return;
-    await patchRecord(record.id, { name });
-    await loadPersistedRecords();
+  const handleQuickAddNameSave = async (recordId: string) => {
+    if (!editingNameVal.trim()) return;
+    setErrorMsg(null);
+    try {
+      await patchRecord(recordId, { name: editingNameVal.trim() });
+      setEditingNameId(null);
+      setEditingNameVal('');
+      await loadPersistedRecords();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update name');
+    }
+  };
+
+  const handleExportCsv = async () => {
+    setErrorMsg(null);
+    try {
+      await downloadExportCsv(undefined, viewTab);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'CSV export failed');
+    }
   };
 
   return (
@@ -129,17 +148,18 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             <Printer size={16} />
             {t.printView}
           </button>
-          <a
-            href={getExportCsvUrl(undefined, viewTab)}
-            download={`bolbahi_${viewTab}_register.csv`}
-            className="btn-primary"
-            style={{ textDecoration: 'none' }}
-          >
+          <button onClick={handleExportCsv} className="btn-primary">
             <Download size={16} />
             Export {viewTab === 'confirmed' ? 'Confirmed' : 'All'} CSV
-          </a>
+          </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="badge badge-danger" style={{ width: '100%', padding: '10px 14px', borderRadius: 10, marginBottom: 14, whiteSpace: 'normal' }}>
+          {errorMsg}
+        </div>
+      )}
 
       {/* View Switcher: All Records vs Officially Confirmed Records */}
       <div className="surface-card no-print" style={{ marginBottom: 18, padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -278,9 +298,23 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                             <Eye size={14} /> Evidence
                           </button>
                           {!r.fields.name?.value && (
-                            <button onClick={() => handleQuickAddName(r)} className="btn-secondary" style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}>
-                              + Name
-                            </button>
+                            editingNameId === r.id ? (
+                              <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                                <input
+                                  type="text"
+                                  value={editingNameVal}
+                                  onChange={(e) => setEditingNameVal(e.target.value)}
+                                  placeholder="Name..."
+                                  style={{ width: 110, padding: '3px 6px', fontSize: '0.78rem' }}
+                                />
+                                <button onClick={() => handleQuickAddNameSave(r.id)} className="btn-primary" style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.75rem' }}>Save</button>
+                                <button onClick={() => setEditingNameId(null)} className="btn-ghost" style={{ minHeight: 28, padding: '2px 6px', fontSize: '0.75rem' }}>×</button>
+                              </span>
+                            ) : (
+                              <button onClick={() => { setEditingNameId(r.id); setEditingNameVal(''); }} className="btn-secondary" style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}>
+                                + Name
+                              </button>
+                            )
                           )}
                           {!isConf && (
                             <button onClick={() => handleQuickConfirm(r)} className="btn-primary" style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}>

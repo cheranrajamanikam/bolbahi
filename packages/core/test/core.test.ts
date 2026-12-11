@@ -86,6 +86,11 @@ describe('3. MoHFW Danger Sign Detection', () => {
     const flags = detectDangerSigns(text, 0);
     expect(flags.length).toBe(0);
   });
+
+  it('does NOT false-positive maternal bleeding on anemia ("khoon ki kami") or nose bleeding', () => {
+    expect(detectDangerSigns('Sunita ko khoon ki kami hai, IFA diya.', 0).length).toBe(0);
+    expect(detectDangerSigns('Rohan ko nose bleeding hui thi.', 0).length).toBe(0);
+  });
 });
 
 describe('4. Multi-Beneficiary Segmentation', () => {
@@ -218,6 +223,14 @@ describe('8. Reconciliation and Day-Close Summary', () => {
     expect(recon.matches).toBe(false);
     expect(recon.recordsFound).toBe(2);
     expect(recon.warning).toContain('Visited 3 houses mentioned, but 2 beneficiary records were extracted');
+  });
+
+  it('counts records with status "incomplete" or "captured" in recordsIncomplete (B-06 regression)', () => {
+    const rec = extractor.extract('Uske ghar gaye jo garbhwati hai.', [0, 31], 'sess_1', 'rec_inc');
+    rec.issues = detectRecordIssues(rec, [rec]);
+    rec.status = 'incomplete';
+    const recon = reconcileSession([rec], 1);
+    expect(recon.recordsIncomplete).toBe(1);
   });
 
   it('generates day-close summary with spoken text', () => {

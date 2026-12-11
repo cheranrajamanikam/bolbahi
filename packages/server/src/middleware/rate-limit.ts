@@ -9,7 +9,7 @@ export function createRateLimiter(maxRequests: number = 200, windowMs: number = 
   const store = new Map<string, RateLimitEntry>();
 
   // Cleanup old entries every 5 minutes
-  setInterval(() => {
+  const cleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [ip, entry] of store.entries()) {
       if (now > entry.resetTime) {
@@ -17,8 +17,13 @@ export function createRateLimiter(maxRequests: number = 200, windowMs: number = 
       }
     }
   }, 300000);
+  cleanupTimer.unref?.();
 
   return (req: Request, res: Response, next: NextFunction) => {
+    if (req.path === '/api/health' || req.path === '/healthz' || !req.path.startsWith('/api')) {
+      return next();
+    }
+
     const ip = req.ip || req.socket.remoteAddress || 'unknown_ip';
     const now = Date.now();
 
