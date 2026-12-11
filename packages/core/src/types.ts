@@ -137,6 +137,7 @@ export type ConversationState =
   | 'TRANSCRIBING'
   | 'ANALYZING'
   | 'GENERATING_FOLLOWUP'
+  | 'SAVING'
   | 'CONFIRMING'
   | 'COMPLETED'
   | 'PAUSED'
@@ -232,7 +233,15 @@ export interface WorkerProfile {
 }
 
 export interface AssistantAction {
-  type: 'extract_records' | 'save_partial' | 'confirm_record' | 'schedule_followup' | 'acknowledge_flag' | 'ask_clarification';
+  type:
+    | 'extract_records'
+    | 'save_partial'
+    | 'confirm_record'
+    | 'schedule_followup'
+    | 'acknowledge_flag'
+    | 'ask_clarification'
+    | 'correction_applied'
+    | 'speak_summary';
   status: 'suggested' | 'attempted' | 'completed' | 'failed';
   description: string;
   recordId?: string;

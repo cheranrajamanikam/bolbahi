@@ -7,9 +7,13 @@ import {
   ContinuityResult,
   getRecordContinuity,
   patchRecord,
-  synthesizeSpeech,
   undoRecordCorrection
 } from '../api';
+import {
+  speakSentenceQueue,
+  stopQueuedSpeech,
+  unlockBrowserAudio
+} from '../ttsPlayer';
 import {
   BeneficiaryRecord,
   BeneficiaryType,
@@ -107,35 +111,21 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
   const handleReadBack = async (record: BeneficiaryRecord) => {
     setErrorMessage(null);
-    setReadingRecordId(record.id);
-    const text = formatRecordForReadback(record, lang);
-    const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
-    const bcp47 = map[lang] || 'hi-IN';
-
-    try {
-      const ttsRes = await synthesizeSpeech(text, bcp47, 1.0);
-      if (ttsRes.provider === 'sarvam' && ttsRes.audioBase64) {
-        const audio = new Audio(`data:${ttsRes.mimeType || 'audio/wav'};base64,${ttsRes.audioBase64}`);
-        audio.onended = () => setReadingRecordId(null);
-        audio.onerror = () => setReadingRecordId(null);
-        await audio.play();
-        return;
-      }
-    } catch {
-      // Fallback to browser SpeechSynthesis below
-    }
-
-    if (!('speechSynthesis' in window)) {
+    if (readingRecordId === record.id) {
+      stopQueuedSpeech();
       setReadingRecordId(null);
       return;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = bcp47;
-    utterance.rate = 0.92;
-    utterance.onend = () => setReadingRecordId(null);
-    utterance.onerror = () => setReadingRecordId(null);
-    window.speechSynthesis.speak(utterance);
+    unlockBrowserAudio();
+    const text = formatRecordForReadback(record, lang);
+    const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
+    const bcp47 = map[lang] || 'hi-IN';
+    await speakSentenceQueue(text, {
+      languageCode: bcp47,
+      pace: 0.95,
+      onNotice: (notice) => setStatusMessage(notice),
+      onPlayingChange: (playing) => setReadingRecordId(playing ? record.id : null)
+    });
   };
 
   const startEdit = (record: BeneficiaryRecord) => {

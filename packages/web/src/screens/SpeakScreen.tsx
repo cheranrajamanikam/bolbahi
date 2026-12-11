@@ -4,9 +4,13 @@ import {
   createSession,
   getAssistantGreeting,
   sendAssistantTurn,
-  synthesizeSpeech,
   transcribeChunk
 } from '../api';
+import {
+  speakSentenceQueue,
+  stopQueuedSpeech,
+  unlockBrowserAudio
+} from '../ttsPlayer';
 import {
   enqueueOfflineDraft,
   listOfflineDrafts,
@@ -60,6 +64,7 @@ type PipelineStage =
   | 'transcribed'
   | 'understanding'
   | 'preparing'
+  | 'saving'
   | 'checking'
   | 'ready'
   | 'error';
@@ -71,6 +76,7 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
   transcribed: 'Transcription complete',
   understanding: 'Understanding your conversation...',
   preparing: 'Preparing records...',
+  saving: 'Saving drafts to PostgreSQL...',
   checking: 'Checking missing details...',
   ready: 'Ready for review — opening Review...',
   error: 'Processing failed — transcript preserved'
@@ -123,6 +129,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   const streamRef = useRef<MediaStream | null>(null);
   const speechRecognitionRef = useRef<any>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const isSpeakingRef = useRef<boolean>(false);
   const transcriptRef = useRef<string>('');
   const browserTranscriptRef = useRef<string>('');
   const sarvamTranscriptRef = useRef<string>('');
@@ -141,18 +148,31 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
 
   useEffect(() => {
     let mounted = true;
-    getAssistantGreeting(selectedLanguage).then((res) => {
-      if (!mounted) return;
-      setMessages([
-        {
-          id: 'greeting_1',
-          role: 'assistant',
-          text: res.greeting,
-          language: selectedLanguage,
-          timestamp: new Date().toISOString()
-        }
-      ]);
-    });
+    getAssistantGreeting(selectedLanguage)
+      .then((res) => {
+        if (!mounted) return;
+        setMessages([
+          {
+            id: 'greeting_1',
+            role: 'assistant',
+            text: res.greeting,
+            language: selectedLanguage,
+            timestamp: new Date().toISOString()
+          }
+        ]);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setMessages([
+          {
+            id: 'greeting_1',
+            role: 'assistant',
+            text: 'Namaste! Unlock your workspace access code once, then tap Speak to begin.',
+            language: selectedLanguage,
+            timestamp: new Date().toISOString()
+          }
+        ]);
+      });
     return () => {
       mounted = false;
     };
@@ -196,62 +216,48 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   };
 
   const stopAudioPlayback = () => {
+    stopQueuedSpeech();
     if (audioPlayerRef.current) {
       audioPlayerRef.current.pause();
       audioPlayerRef.current = null;
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    isSpeakingRef.current = false;
     setIsSpeaking(false);
   };
 
-  const speakText = (text: string): Promise<boolean> => {
-    if (isMuted || !text.trim()) return Promise.resolve(false);
-    stopAudioPlayback();
-    setIsSpeaking(true);
+  const pauseMicDuringPlayback = () => {
+    // Echo guard: mute/stop active SpeechRecognition and disable mic tracks while TTS speaks
+    if (speechRecognitionRef.current) {
+      try { speechRecognitionRef.current.stop(); } catch {}
+      speechRecognitionRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getAudioTracks().forEach((track) => {
+        track.enabled = false;
+      });
+    }
+  };
+
+  const speakText = async (text: string): Promise<boolean> => {
+    if (isMuted || !text.trim()) return false;
+    pauseMicDuringPlayback();
+    isSpeakingRef.current = true;
     setTtsNotice(null);
-
-    return new Promise((resolve) => {
-      const bcp47 = getBcp47(selectedLanguage);
-      synthesizeSpeech(text, bcp47, speechRate)
-        .then(async (ttsRes) => {
-          if (ttsRes.provider === 'sarvam' && ttsRes.audioBase64) {
-            const audio = new Audio(`data:${ttsRes.mimeType || 'audio/wav'};base64,${ttsRes.audioBase64}`);
-            audioPlayerRef.current = audio;
-            audio.playbackRate = speechRate;
-            audio.onended = () => { setIsSpeaking(false); resolve(true); };
-            audio.onerror = () => { setIsSpeaking(false); setTtsNotice('Audio playback failed'); resolve(false); };
-            try {
-              await audio.play();
-              setTtsNotice('Sarvam TTS (bulbul)');
-            } catch {
-              setIsSpeaking(false);
-              setTtsNotice('Autoplay blocked — tap Replay to listen');
-              resolve(false);
-            }
-            return;
-          }
-
-          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-            const utter = new SpeechSynthesisUtterance(text);
-            utter.lang = bcp47;
-            utter.rate = speechRate;
-            utter.onend = () => { setIsSpeaking(false); resolve(true); };
-            utter.onerror = () => { setIsSpeaking(false); setTtsNotice('Browser speech playback failed'); resolve(false); };
-            setTtsNotice('Browser SpeechSynthesis (fallback)');
-            window.speechSynthesis.speak(utter);
-          } else {
-            setIsSpeaking(false);
-            setTtsNotice('Voice playback unavailable on this device');
-            resolve(false);
-          }
-        })
-        .catch(() => {
-          setIsSpeaking(false);
-          resolve(false);
-        });
-    });
+    try {
+      return await speakSentenceQueue(text, {
+        languageCode: getBcp47(selectedLanguage),
+        pace: speechRate,
+        muted: isMuted,
+        onNotice: (notice) => setTtsNotice(notice),
+        onPlayingChange: (speaking) => {
+          isSpeakingRef.current = speaking;
+          setIsSpeaking(speaking);
+        }
+      });
+    } finally {
+      isSpeakingRef.current = false;
+      setIsSpeaking(false);
+    }
   };
 
   // Speak -> Greeting in selected language -> Start listening
@@ -260,16 +266,23 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       setErrorMsg(t.consentText);
       return;
     }
+    unlockBrowserAudio();
     setErrorMsg(null);
     setFailedTranscript(null);
     setStage('greeting');
     setConversationState('GREETING');
 
-    const greetingRes = await getAssistantGreeting(selectedLanguage);
-    setConversationState('SPEAKING');
-    await speakText(greetingRes.greeting);
-    setConversationState('LISTENING');
-    await startRecording();
+    try {
+      const greetingRes = await getAssistantGreeting(selectedLanguage);
+      setConversationState('SPEAKING');
+      await speakText(greetingRes.greeting);
+      setConversationState('LISTENING');
+      await startRecording();
+    } catch (err: any) {
+      setStage('error');
+      setConversationState('ERROR');
+      setErrorMsg(err?.message || 'Workspace locked or greeting unavailable.');
+    }
   };
 
   const startRecording = async () => {
@@ -312,6 +325,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
         recognition.interimResults = true;
         recognition.lang = getBcp47(selectedLanguage);
         recognition.onresult = (event: any) => {
+          if (isSpeakingRef.current) return; // Echo suppression during TTS playback
           let current = '';
           for (let i = 0; i < event.results.length; i++) {
             current += event.results[i][0].transcript + ' ';
@@ -408,6 +422,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     }
 
     // Wait for MediaRecorder final ondataavailable + pending Sarvam STT requests
+    setConversationState('TRANSCRIBING');
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       await new Promise<void>((resolve) => {
         const rec = mediaRecorderRef.current!;
@@ -477,8 +492,8 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       });
       submissionIdempKeyRef.current = '';
       setStage('preparing');
+      setConversationState('GENERATING_FOLLOWUP');
       setActiveSessionId(res.sessionId);
-      setConversationState(res.conversationState || 'GENERATING_FOLLOWUP');
       setMessages((prev) => [...prev, res.reply]);
       setLiveRecords(res.records);
       setExtractorBadge(
@@ -489,6 +504,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       if (onRecordsLiveUpdate) {
         onRecordsLiveUpdate(res.records, res.sessionId);
       }
+
+      setStage('saving');
+      setConversationState('SAVING');
+      await new Promise((r) => setTimeout(r, 120));
 
       setStage('checking');
       setConversationState('SPEAKING');
@@ -599,13 +618,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   };
 
   const lastAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
-  const isBusy = stage === 'greeting' || stage === 'understanding' || stage === 'preparing' || stage === 'checking';
+  const isBusy = stage === 'greeting' || stage === 'understanding' || stage === 'preparing' || stage === 'saving' || stage === 'checking';
 
   const STEPPER_STATES: { key: ConversationState[]; label: string }[] = [
     { key: ['LISTENING', 'GREETING'], label: 'Listening' },
     { key: ['TRANSCRIBING'], label: 'Transcribing' },
     { key: ['ANALYZING'], label: 'Understanding' },
     { key: ['GENERATING_FOLLOWUP'], label: 'Preparing' },
+    { key: ['SAVING'], label: 'Saving' },
     { key: ['SPEAKING'], label: 'Speaking' },
     { key: ['CONFIRMING', 'COMPLETED', 'IDLE'], label: 'Ready' },
   ];
@@ -887,7 +907,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
               </div>
 
               {lastAssistantMsg && (
-                <button onClick={() => speakText(lastAssistantMsg.text)} className="btn-secondary" style={{ minHeight: 38, padding: '6px 12px', fontSize: '0.82rem' }}>
+                <button
+                  onClick={() => {
+                    unlockBrowserAudio();
+                    speakText(lastAssistantMsg.text);
+                  }}
+                  className="btn-secondary"
+                  style={{ minHeight: 38, padding: '6px 12px', fontSize: '0.82rem' }}
+                >
                   <RotateCcw size={14} /> Replay
                 </button>
               )}
@@ -904,12 +931,20 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
                 type="text"
                 value={typedText}
                 onChange={(e) => setTypedText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && processTranscriptAutomatically(typedText, true)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    unlockBrowserAudio();
+                    processTranscriptAutomatically(typedText, true);
+                  }
+                }}
                 placeholder="Or type what happened in your visit..."
                 style={{ flex: 1 }}
               />
               <button
-                onClick={() => processTranscriptAutomatically(typedText, true)}
+                onClick={() => {
+                  unlockBrowserAudio();
+                  processTranscriptAutomatically(typedText, true);
+                }}
                 disabled={isBusy || !typedText.trim()}
                 className="btn-primary"
                 style={{ background: 'var(--terracotta-gradient)', border: 'none', minWidth: 48 }}

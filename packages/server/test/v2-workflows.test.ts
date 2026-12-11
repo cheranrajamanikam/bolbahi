@@ -298,4 +298,56 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(lockRes.status).toBe(200);
     expect(lockRes.body.unlocked).toBe(false);
   });
+
+  it('13. Spoken assistant intents: repeat, voice correction, Aaj Ka Hisaab summary & later without fake visits', async () => {
+    const turn1 = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'First visit Sunita 7 months pregnant at Kalyanpur. Second visit Meena child 2 years.',
+        language: 'en',
+        consentGiven: true
+      });
+    expect(turn1.status).toBe(200);
+    expect(turn1.body.records.length).toBe(2);
+    const sid = turn1.body.sessionId;
+    const initialQuestion = turn1.body.reply.text;
+
+    // Repeat returns previous question without adding records
+    const rep = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'repeat', language: 'en' });
+    expect(rep.status).toBe(200);
+    expect(rep.body.reply.text).toBe(initialQuestion);
+    expect(rep.body.records.length).toBe(2);
+
+    // Spoken correction updates Sunita -> Savita in DB without spawning duplicate records
+    const corr = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'Correction, her name is Savita, not Sunita', language: 'en' });
+    expect(corr.status).toBe(200);
+    expect(corr.body.records.length).toBe(2);
+    expect(corr.body.records[0].fields.name.value).toBe('Savita');
+    expect(corr.body.reply.text.toLowerCase()).toContain('savita');
+
+    // Spoken Aaj Ka Hisaab summary does not fabricate a visit record
+    const hisaabTurn = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'Aaj Ka Hisaab batao', language: 'hinglish' });
+    expect(hisaabTurn.status).toBe(200);
+    expect(hisaabTurn.body.records.length).toBe(2);
+    expect(hisaabTurn.body.reply.text.toLowerCase()).toContain('aaj ka hisaab');
+
+    // "later" saves incomplete drafts and prepares Review cleanly
+    const laterTurn = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'later', language: 'en' });
+    expect(laterTurn.status).toBe(200);
+    expect(laterTurn.body.shouldOpenReview).toBe(true);
+    expect(laterTurn.body.records.length).toBe(2);
+  });
 });

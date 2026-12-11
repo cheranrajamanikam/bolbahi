@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { translations } from '../src/i18n';
 import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
+import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
 
 describe('Web App Test Suite', () => {
   it('1. Internationalization dictionary completeness', () => {
@@ -40,5 +41,14 @@ describe('Web App Test Suite', () => {
     expect(listOfflineDrafts().length).toBe(1);
     removeOfflineDraft(d1.id);
     expect(listOfflineDrafts().length).toBe(0);
+  });
+
+  it('4. Sentence-level TTS queue splitter preserves Hindi danda and English clauses without truncation', () => {
+    const sample = 'सुनीता का रिकॉर्ड सेव हो गया है। मीना के घर की जानकारी अधूरी है। What is Meena\'s village?';
+    const parts = splitIntoSpeakableSentences(sample);
+    expect(parts.length).toBe(3);
+    expect(parts[0]).toContain('सुनीता');
+    expect(parts[1]).toContain('मीना');
+    expect(parts[2]).toContain('Meena');
   });
 });

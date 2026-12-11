@@ -12,9 +12,11 @@ import {
   BeneficiaryRecord,
   ConversationState,
   SupportedLanguage,
+  applyCorrection,
   computeRecordLifecycleStatus,
   detectRecordIssues,
   detectVisitsMentionedInTranscript,
+  extractCorrectionNames,
   formatFriendlyIssue,
   generateDayCloseSummary,
   reconcileSession
@@ -71,6 +73,98 @@ function detectDoneIntent(text: string): boolean {
 
 function detectYesIntent(text: string): boolean {
   return /^(yes|haan|ha|ji|ok|okay|theek|thik|confirm|sure|हाँ|जी|ठीक|कन्फर्म)\b/i.test(text.trim());
+}
+
+function detectRepeatIntent(text: string): boolean {
+  return /^\s*(repeat|say again|pardon|repeat that|phir se|dobara|phir batao|दोहराओ|फिर से|फिर बताओ)\b/i.test(text);
+}
+
+function detectSkipOrLaterIntent(text: string): 'skip' | 'later' | null {
+  const clean = text.trim();
+  if (/^\s*(later|baad mein|abhi nahi|save for later|keep partial|बाद में|अभी नहीं)\b/i.test(clean)) return 'later';
+  if (/^\s*(skip|skip that|next|chhodo|aage badho|छोड़ो|आगे बढ़ो)\b/i.test(clean)) return 'skip';
+  return null;
+}
+
+function detectHisaabIntent(text: string): boolean {
+  return /\b(aaj ka hisaab|aaj ka hisab|today'?s summary|daily summary|hisaab batao|summary batao|speak summary)\b/i.test(text) ||
+    /(आज का हिसाब|हिसाब बताओ)/.test(text);
+}
+
+function detectCorrectionIntent(text: string): boolean {
+  return /\b(correction|correct that|wrong|not\s+[A-Za-z]|change\s+[A-Za-z]+\s+to|sudharo|galat|badlo)\b/i.test(text) ||
+    /(सुधारो|सही करो|गलत|बदलो|\b[A-Za-z\u0900-\u097F]+\s+nahi\b)/i.test(text);
+}
+
+function toIstDate(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+}
+
+function buildMultilingualHisaabSpeech(params: {
+  language: SupportedLanguage;
+  total: number;
+  confirmed: number;
+  incomplete: number;
+  followUps: number;
+  mentions: number;
+  names: string[];
+}): string {
+  const namesText = params.names.slice(0, 4).join(', ') || (params.language === 'en' ? 'none named yet' : 'koi naam nahi');
+  switch (params.language) {
+    case 'hi':
+      return `आज का हिसाब: ${params.total} विजिट दर्ज हुए हैं (${namesText})। ${params.confirmed} पक्के कन्फर्म हैं, ${params.incomplete} अधूरे ड्राफ्ट हैं, और ${params.followUps} फॉलो-अप बाकी हैं।`;
+    case 'hinglish':
+      return `Aaj ka hisaab: ${params.total} visits record hue hain (${namesText}). ${params.confirmed} confirm ho chuke hain, ${params.incomplete} adhure drafts hain, aur ${params.followUps} follow-ups baaki hain.`;
+    case 'kn':
+      return `ಇಂದಿನ ಲೆಕ್ಕ: ${params.total} ಭೇಟಿಗಳು ದಾಖಲಾಗಿವೆ (${namesText}). ${params.confirmed} ದೃಢೀಕರಿಸಲಾಗಿದೆ, ${params.incomplete} ಅಪೂರ್ಣವಾಗಿದೆ, ಮತ್ತು ${params.followUps} ಫಾಲೋ-ಅಪ್ ಬಾಕಿ ಇದೆ.`;
+    case 'ta':
+      return `இன்றைய கணக்கு: ${params.total} வருகைகள் பதிவாகியுள்ளன (${namesText}). ${params.confirmed} உறுதிசெய்யப்பட்டன, ${params.incomplete} முழுமையடையாதவை, ${params.followUps} தொடர் பணிகள் உள்ளன.`;
+    case 'te':
+      return `ఈరోజు లెక్క: ${params.total} సందర్శనలు నమోదయ్యాయి (${namesText}). ${params.confirmed} నిర్ధారించబడ్డాయి, ${params.incomplete} అసంపూర్తిగా ఉన్నాయి, ${params.followUps} ఫాలో-అప్లు ఉన్నాయి.`;
+    case 'ml':
+      return `ഇന്നത്തെ കണക്ക്: ${params.total} സന്ദർശനങ്ങൾ രേഖപ്പെടുത്തി (${namesText}). ${params.confirmed} സ്ഥിരീകരിച്ചു, ${params.incomplete} അപൂർണ്ണമാണ്, ${params.followUps} ഫോളോ-അപ്പുകൾ ബാക്കിയുണ്ട്.`;
+    default:
+      return `Aaj Ka Hisaab: ${params.total} visit records captured across ${namesText}${params.mentions > params.total ? ` (${params.mentions} visits mentioned)` : ''}. ${params.confirmed} confirmed, ${params.incomplete} incomplete drafts, and ${params.followUps} pending follow-ups.`;
+  }
+}
+
+function buildMultilingualReplyFallback(params: {
+  language: SupportedLanguage;
+  state: ConversationState;
+  readbackParts: string[];
+  currentQuestion?: string;
+}): string {
+  const { language, state, readbackParts, currentQuestion } = params;
+  const summary = readbackParts.join(', ');
+  if (state === 'COMPLETED' || state === 'CONFIRMING') {
+    switch (language) {
+      case 'hi':
+        return `${summary} — सुरक्षित कर लिया गया है। अब आप समीक्षा स्क्रीन में देखकर कन्फर्म कर सकती हैं।`;
+      case 'hinglish':
+        return `${summary} — save ho gaya hai. Ab aap Review mein dekh kar confirm kar sakti hain.`;
+      case 'kn':
+        return `${summary} — ಉಳಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಪರಿಶೀಲನೆ ಪರದೆಯಲ್ಲಿ ದೃಢೀಕರಿಸಿ.`;
+      case 'ta':
+        return `${summary} — சேமிக்கப்பட்டது. இப்போது சரிபார்ப்பு திரையில் உறுதிப்படுத்தலாம்.`;
+      case 'te':
+        return `${summary} — సేవ్ చేయబడింది. ఇప్పుడు రివ్యూ స్క్రీన్‌లో నిర్ధారించవచ్చు.`;
+      case 'ml':
+        return `${summary} — സേവ് ചെയ്തു. ഇനി റിവ്യൂ സ്ക്രീനിൽ സ്ഥിരീകരിക്കാം.`;
+      default:
+        return `${summary} — saved. Opening Review so you can verify and confirm.`;
+    }
+  }
+  if (currentQuestion && readbackParts.length > 0) {
+    switch (language) {
+      case 'hi':
+        return `${summary} — ड्राफ्ट सुरक्षित है। एक बात बताइए: ${currentQuestion}`;
+      case 'hinglish':
+        return `${summary} — draft save ho gaya hai. Ek baat aur: ${currentQuestion}`;
+      default:
+        return `${summary} — draft saved. One detail to clarify: ${currentQuestion}`;
+    }
+  }
+  return currentQuestion || 'I have noted your update. Please tell me the beneficiary name and visit details.';
 }
 
 function detectScriptLanguage(text: string): SupportedLanguage | undefined {
@@ -180,15 +274,111 @@ export async function processAssistantTurn(
 
   const isDone = detectDoneIntent(cleanMsg);
   const isConfirmingYes = session?.conversationState === 'CONFIRMING' && detectYesIntent(cleanMsg);
+  const isRepeat = detectRepeatIntent(cleanMsg);
+  const skipOrLater = detectSkipOrLaterIntent(cleanMsg);
+  const isHisaabRequest = detectHisaabIntent(cleanMsg);
+  const isCorrectionRequest = existingRecords.length > 0 && detectCorrectionIntent(cleanMsg);
 
   let combinedRecords: BeneficiaryRecord[] = [...existingRecords];
   let extractorUsed: 'llm' | 'rules-fallback' | 'rules' = 'rules';
   let providerDetail: string | undefined;
   let fallbackReason: string | undefined;
   let visitsMentioned = session?.visitsMentioned;
+  let immediateReplyOverride: string | undefined;
+  let forceStayInConversation = false;
 
-  // Skip running extraction on pure "done" / "yes confirm" control phrases if records already exist
-  if ((isDone || isConfirmingYes) && existingRecords.length > 0 && cleanMsg.split(/\s+/).length <= 5) {
+  if (isRepeat && session?.history && session.history.length > 0) {
+    const lastAsst = [...session.history].reverse().find((h) => h.role === 'assistant');
+    if (lastAsst) {
+      return {
+        sessionId: session.id,
+        conversationState: session.conversationState || 'LISTENING',
+        shouldContinueListening: true,
+        shouldOpenReview: false,
+        currentQuestion: session.currentQuestion,
+        reply: {
+          id: `msg_${Date.now()}`,
+          role: 'assistant',
+          text: lastAsst.text,
+          language: input.language,
+          timestamp: new Date().toISOString()
+        },
+        records: existingRecords,
+        reconciliation: reconcileSession(existingRecords, session.visitsMentioned),
+        summary: generateDayCloseSummary(session.id, existingRecords, session.visitsMentioned, undefined, input.language),
+        providerUsed: 'deterministic',
+        extractorUsed: session.extractorUsed || 'rules'
+      };
+    }
+  }
+
+  if (isHisaabRequest) {
+    const allWorkerRecords = await store.listAllRecords(input.workerId);
+    const todayIso = toIstDate();
+    const todayRecs = allWorkerRecords.filter((r) => !r.createdAt || toIstDate(new Date(r.createdAt)) === todayIso);
+    const allSessions = await store.listSessions(input.workerId);
+    const todayMentions = allSessions
+      .filter((s) => !s.createdAt || toIstDate(new Date(s.createdAt)) === todayIso)
+      .reduce((acc, s) => acc + (s.visitsMentioned || 0), 0);
+    const followUps = (await store.listFollowUps(input.workerId)).filter((f) => f.status !== 'completed');
+    const confirmed = todayRecs.filter((r) => r.status === 'confirmed').length;
+    const incomplete = todayRecs.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
+    const names = Array.from(new Set(todayRecs.map((r) => r.fields.name?.value).filter((v): v is string => Boolean(v))));
+    immediateReplyOverride = buildMultilingualHisaabSpeech({
+      language: input.language,
+      total: todayRecs.length,
+      confirmed,
+      incomplete,
+      followUps: followUps.length,
+      mentions: Math.max(todayMentions, todayRecs.length),
+      names
+    });
+    extractorUsed = session?.extractorUsed || 'rules';
+    actions.push({
+      type: 'speak_summary',
+      status: 'completed',
+      description: `Read out Aaj Ka Hisaab (${todayRecs.length} records, ${confirmed} confirmed).`
+    });
+    forceStayInConversation = true;
+  } else if (skipOrLater && existingRecords.length > 0) {
+    extractorUsed = session?.extractorUsed || 'rules';
+    if (skipOrLater === 'later') {
+      immediateReplyOverride = 'Kept these details as saved incomplete drafts for later. Opening Review whenever you are ready.';
+    }
+  } else if (isCorrectionRequest) {
+    extractorUsed = session?.extractorUsed || 'rules';
+    const { oldName, newName } = extractCorrectionNames(cleanMsg);
+    let targetIdx = -1;
+    if (oldName) {
+      targetIdx = existingRecords.findIndex(
+        (r) => r.fields.name?.value?.toLowerCase() === oldName.toLowerCase()
+      );
+    }
+    if (targetIdx < 0 && existingRecords.length > 0) {
+      targetIdx = existingRecords.length - 1;
+    }
+    if (targetIdx >= 0) {
+      const targetCopy = {
+        ...existingRecords[targetIdx],
+        fields: { ...existingRecords[targetIdx].fields },
+        corrections: [...existingRecords[targetIdx].corrections]
+      };
+      const { updatedRecord, correction } = applyCorrection(targetCopy, cleanMsg, 'voice');
+      if (correction.field !== 'unknown') {
+        combinedRecords[targetIdx] = updatedRecord;
+        actions.push({
+          type: 'correction_applied',
+          status: 'completed',
+          description: `Updated ${correction.field} to ${typeof correction.newValue === 'object' ? correction.newValue?.raw || JSON.stringify(correction.newValue) : correction.newValue}.`,
+          recordId: updatedRecord.id
+        });
+        immediateReplyOverride = `Updated ${correction.field}${oldName ? ` from ${oldName}` : ''} to ${typeof correction.newValue === 'object' ? correction.newValue?.raw : correction.newValue} and saved.`;
+      } else {
+        immediateReplyOverride = `Sure, please say the exact correction — for example "name is ${newName || 'Savita'}, not Sunita" or "village is Ramnagar".`;
+        forceStayInConversation = true;
+      }
+    }
+  } else if ((isDone || isConfirmingYes) && existingRecords.length > 0 && cleanMsg.split(/\s+/).length <= 5) {
     extractorUsed = session?.extractorUsed || 'rules';
   } else {
     const pipelineRes = await runTranscriptPipeline({
@@ -292,14 +482,21 @@ export async function processAssistantTurn(
   const reconciliation = reconcileSession(combinedRecords, session.visitsMentioned);
   const summary = generateDayCloseSummary(session.id, combinedRecords, session.visitsMentioned, undefined, input.language);
 
-  // Collect plain-language missing prompts that have NOT already been asked
+  // Collect combined, prioritized plain-language missing prompts (blocking gaps combined per beneficiary first)
   const allMissingPrompts: string[] = [];
   for (const r of combinedRecords) {
     if (r.status === 'confirmed') continue;
     const label = r.fields.name?.value || 'this beneficiary';
-    for (const issue of r.issues) {
-      const prompt = `${label}: ${formatFriendlyIssue(issue)}`;
-      allMissingPrompts.push(prompt);
+    const blockingIssues = r.issues.filter((i) => i.severity === 'blocking');
+    if (blockingIssues.length > 1) {
+      allMissingPrompts.push(`${label}: ${blockingIssues.map((i) => formatFriendlyIssue(i)).join(' & ')}`);
+    } else if (blockingIssues.length === 1) {
+      allMissingPrompts.push(`${label}: ${formatFriendlyIssue(blockingIssues[0])}`);
+    } else {
+      const warningIssue = r.issues.find((i) => i.severity === 'warning');
+      if (warningIssue) {
+        allMissingPrompts.push(`${label}: ${formatFriendlyIssue(warningIssue)}`);
+      }
     }
   }
   const unaskedPrompts = allMissingPrompts.filter((p) => !askedQuestions.includes(p));
@@ -319,7 +516,15 @@ export async function processAssistantTurn(
   let shouldOpenReview = false;
   let currentQuestion: string | undefined;
 
-  if (isConfirmingYes && combinedRecords.length > 0) {
+  if (forceStayInConversation) {
+    conversationState = 'GENERATING_FOLLOWUP';
+    shouldContinueListening = true;
+    shouldOpenReview = false;
+  } else if (skipOrLater === 'later') {
+    conversationState = 'CONFIRMING';
+    shouldOpenReview = true;
+    shouldContinueListening = false;
+  } else if (isConfirmingYes && combinedRecords.length > 0) {
     conversationState = 'COMPLETED';
     session.status = 'completed';
     shouldOpenReview = true;
@@ -347,16 +552,21 @@ export async function processAssistantTurn(
   let replyText = '';
   let providerUsed: 'llm' | 'deterministic' = 'deterministic';
 
-  if (llmService.getConfiguredProviders().length > 0) {
+  if (immediateReplyOverride) {
+    replyText = currentQuestion && !forceStayInConversation
+      ? `${immediateReplyOverride} One detail to clarify: ${currentQuestion}`
+      : immediateReplyOverride;
+    providerUsed = 'deterministic';
+  } else if (llmService.getConfiguredProviders().length > 0) {
     try {
       const systemPrompt = `You are BolBahi, a warm, respectful voice-first documentation assistant for India's frontline health workers (ASHA, ANM, Anganwadi).
-Respond in language "${input.language}" using simple, conversational phrasing (1-3 short sentences, easy to listen to).
+Respond ONLY in language "${input.language}" using concise, natural spoken phrasing (1-3 short sentences suitable for text-to-speech playback).
 STRICT RULES:
-1. Only reference facts from the extracted records below. NEVER invent names, ages, villages, symptoms, or dates.
+1. Only reference facts from SAVED_SUMMARY below. NEVER invent names, ages, villages, symptoms, or dates.
 2. NEVER give medical diagnoses or treatment recommendations.
 3. Never repeat a question already in ASKED_QUESTIONS.
-4. If state is CONFIRMING or COMPLETED: briefly read back what was saved and let the worker know Review is opening to confirm.
-5. If state is GENERATING_FOLLOWUP: confirm partial save and ask ONE simple question for NEXT_MISSING_DETAIL.
+4. If state is CONFIRMING or COMPLETED: confirm concisely what was saved and let the worker know Review is opening.
+5. If state is GENERATING_FOLLOWUP: acknowledge the saved visits briefly (e.g. "I've captured 2 visits. Sunita's details are saved.") and ask ONE short clarifying question for NEXT_MISSING_DETAIL.
 ${detectedLanguageSwitch ? `6. Note gently that you detected ${detectedLanguageSwitch} speech while keeping ${input.language}.` : ''}`;
 
       const recentHistory = history.slice(-6).map((h) => `${h.role}: ${h.text}`).join('\n');
@@ -384,15 +594,12 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
   }
 
   if (!replyText) {
-    if (conversationState === 'COMPLETED' || conversationState === 'CONFIRMING') {
-      replyText = `${readbackParts.join(', ')} — saved! Opening Review so you can verify and confirm.`;
-    } else if (currentQuestion && readbackParts.length > 0) {
-      replyText = `${readbackParts.join(', ')} — saved partially. ${currentQuestion}`;
-    } else if (currentQuestion) {
-      replyText = currentQuestion;
-    } else {
-      replyText = 'I have noted your update. Please tell me the beneficiary name and visit details.';
-    }
+    replyText = buildMultilingualReplyFallback({
+      language: input.language,
+      state: conversationState,
+      readbackParts,
+      currentQuestion
+    });
     if (detectedLanguageSwitch) {
       replyText = `[Detected ${detectedLanguageSwitch}] ${replyText}`;
     }

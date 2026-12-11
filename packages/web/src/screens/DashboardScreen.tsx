@@ -8,9 +8,13 @@ import {
   getAajKaHisaab,
   getAiSummary,
   getHealthIntegrations,
-  listRecords,
-  synthesizeSpeech
+  listRecords
 } from '../api';
+import {
+  speakSentenceQueue,
+  stopQueuedSpeech,
+  unlockBrowserAudio
+} from '../ttsPlayer';
 import {
   Mic,
   CheckCircle2,
@@ -104,6 +108,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   } | null>(null);
   const [readinessLabel, setReadinessLabel] = useState<string>('Checking...');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioFallbackNotice, setAudioFallbackNotice] = useState<string | null>(null);
   const [aiSummaryState, setAiSummaryState] = useState<
     | { status: 'idle' }
     | { status: 'loading' }
@@ -159,37 +164,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const handlePlaySummary = async (textToSpeak: string) => {
     if (!textToSpeak) return;
     if (isPlayingAudio) {
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      stopQueuedSpeech();
       setIsPlayingAudio(false);
       return;
     }
-    setIsPlayingAudio(true);
+    unlockBrowserAudio();
+    setAudioFallbackNotice(null);
     const map: Record<Language, string> = { hi: 'hi-IN', kn: 'kn-IN', ta: 'ta-IN', te: 'te-IN', ml: 'ml-IN', en: 'en-IN' };
     const bcp47 = map[lang] || 'hi-IN';
-
-    try {
-      const ttsRes = await synthesizeSpeech(textToSpeak, bcp47, 1.0);
-      if (ttsRes.provider === 'sarvam' && ttsRes.audioBase64) {
-        const audio = new Audio(`data:${ttsRes.mimeType || 'audio/wav'};base64,${ttsRes.audioBase64}`);
-        audio.onended = () => setIsPlayingAudio(false);
-        audio.onerror = () => setIsPlayingAudio(false);
-        await audio.play();
-        return;
-      }
-    } catch {
-      // Fallback to browser SpeechSynthesis below
-    }
-
-    if (!('speechSynthesis' in window)) {
-      setIsPlayingAudio(false);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(textToSpeak);
-    u.lang = bcp47;
-    u.onend = () => setIsPlayingAudio(false);
-    u.onerror = () => setIsPlayingAudio(false);
-    window.speechSynthesis.speak(u);
+    await speakSentenceQueue(textToSpeak, {
+      languageCode: bcp47,
+      pace: 1.0,
+      onNotice: (n) => setAudioFallbackNotice(n),
+      onPlayingChange: (playing) => setIsPlayingAudio(playing)
+    });
   };
 
   const handleCopySummary = (text: string) => {
@@ -575,6 +563,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <FileSpreadsheet size={14} /> Open Register
             </button>
           </div>
+          {audioFallbackNotice && (
+            <div style={{ width: '100%' }}>
+              <span className="badge badge-info">{audioFallbackNotice}</span>
+            </div>
+          )}
         </div>
 
         {hisaab ? (

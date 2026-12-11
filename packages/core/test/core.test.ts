@@ -279,4 +279,18 @@ describe('8. Reconciliation and Day-Close Summary', () => {
     expect(recon.duplicateRecordIds).toContain('rec_2');
     expect(recon.ungroundedFieldsCount).toBeGreaterThanOrEqual(1);
   });
+
+  it('supports natural English and Hindi voice corrections including undo for name and place', () => {
+    const rec = extractor.extract('Sunita 7 mahine garbhwati Kalyanpur gaon mein.', [0, 47], 'sess_1', 'rec_corr');
+    const { updatedRecord, correction } = applyCorrection(rec, 'Correction, her name is Savita, not Sunita', 'voice');
+    expect(correction.field).toBe('name');
+    expect(updatedRecord.fields.name?.value).toBe('Savita');
+
+    const { correction: placeCorr } = applyCorrection(updatedRecord, 'village is Ramnagar', 'voice');
+    expect(placeCorr.field).toBe('place');
+    expect(updatedRecord.fields.place?.value).toBe('Ramnagar');
+
+    undoLastCorrection(updatedRecord);
+    expect(updatedRecord.fields.place?.value).toBe('Kalyanpur');
+  });
 });
