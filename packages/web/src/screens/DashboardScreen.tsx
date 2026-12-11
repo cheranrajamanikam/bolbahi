@@ -96,6 +96,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [hisaab, setHisaab] = useState<{
     date: string;
+    visitsMentioned?: number;
+    latestSessionId?: string;
     totalVisitEntries: number;
     uniqueBeneficiariesCount: number;
     unnamedEntriesCount: number;
@@ -105,6 +107,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     servicesRecorded: string[];
     openDangerFlags: any[];
     pendingFollowUps: FollowUpItem[];
+    beneficiarySummaries?: Array<{
+      recordId: string;
+      name: string;
+      status: string;
+      type?: string;
+      place?: string;
+      summary: string;
+    }>;
+    deterministicDailySummary?: string;
   } | null>(null);
   const [readinessLabel, setReadinessLabel] = useState<string>('Checking...');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -145,11 +156,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       .catch(() => setReadinessLabel('Offline / Local Mode'));
   }, [records]);
 
+  const effectiveSessionId = sessionId || hisaab?.latestSessionId || null;
+
   const handleGenerateAiSummary = async () => {
-    if (!sessionId) return;
+    if (!effectiveSessionId) return;
     setAiSummaryState({ status: 'loading' });
     try {
-      const result = await getAiSummary(sessionId);
+      const result = await getAiSummary(effectiveSessionId);
       setAiSummaryState({
         status: 'done',
         source: result.source,
@@ -231,7 +244,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const progressPct = totalCaptured > 0 ? Math.round((confirmedTotal / totalCaptured) * 100) : 0;
 
   const hisaabSpokenText = hisaab
-    ? `Aaj Ka Hisaab for ${hisaab.date}. ${hisaab.totalVisitEntries} visit entries recorded across ${hisaab.uniqueBeneficiariesCount} named beneficiaries. ${hisaab.confirmedCount} confirmed, ${hisaab.incompleteCount} incomplete, and ${hisaab.pendingFollowUps.length} pending follow-ups.`
+    ? `Aaj Ka Hisaab for ${hisaab.date}. ${hisaab.visitsMentioned ?? hisaab.totalVisitEntries} visits mentioned, ${hisaab.totalVisitEntries} saved across ${hisaab.uniqueBeneficiariesCount} named beneficiaries. ${hisaab.confirmedCount} confirmed, ${hisaab.awaitingReviewCount} awaiting review, ${hisaab.incompleteCount} incomplete drafts, and ${hisaab.pendingFollowUps.length} pending follow-ups.`
     : '';
 
   const weekDays = getWeekDays();
@@ -575,8 +588,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Today's Counts</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.totalVisitEntries}</strong> <span style={{ color: 'var(--text-muted)' }}>visit entries</span></div>
-                <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.uniqueBeneficiariesCount}</strong> <span style={{ color: 'var(--text-muted)' }}>named beneficiaries</span></div>
+                {hisaab.visitsMentioned !== undefined && (
+                  <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.visitsMentioned}</strong> <span style={{ color: 'var(--text-muted)' }}>visits mentioned</span></div>
+                )}
+                <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.totalVisitEntries}</strong> <span style={{ color: 'var(--text-muted)' }}>saved entries ({hisaab.uniqueBeneficiariesCount} named)</span></div>
+                <div><strong style={{ fontSize: '1.05rem', color: '#22c55e' }}>{hisaab.confirmedCount}</strong> <span style={{ color: 'var(--text-muted)' }}>confirmed</span> · <strong style={{ color: '#6366f1' }}>{hisaab.awaitingReviewCount}</strong> <span style={{ color: 'var(--text-muted)' }}>pending review</span></div>
                 {hisaab.unnamedEntriesCount > 0 && (
                   <div style={{ color: '#f59e0b', fontWeight: 600 }}>{hisaab.unnamedEntriesCount} missing name</div>
                 )}
@@ -685,8 +701,30 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       </div>
 
-      {/* Session AI Summary (only if session active) */}
-      {sessionId && (
+      {hisaab && hisaab.beneficiarySummaries && hisaab.beneficiarySummaries.length > 0 && (
+        <div className="glass-panel" style={{ padding: 20, marginBottom: 22 }}>
+          <h3 style={{ fontSize: '1rem', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+            <Users size={17} color="#E2573F" />
+            Beneficiary-Wise Summary ({hisaab.beneficiarySummaries.length})
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 }}>
+            {hisaab.beneficiarySummaries.map((b) => (
+              <div key={b.recordId} style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                  <strong style={{ fontSize: '0.88rem' }}>{b.name}</strong>
+                  <span className={`badge ${b.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
+                    {b.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{b.summary || 'Visit captured'}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Session / Daily Structured Summary */}
+      {(effectiveSessionId || hisaab?.deterministicDailySummary || summary) && (
         <div className="glass-panel" style={{ padding: 24, marginBottom: 22 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
             <div>
@@ -724,10 +762,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.9rem', color: 'var(--text-secondary)', background: 'var(--glass-bg)', borderRadius: 10, padding: 14 }}>
               {aiSummaryState.markdown}
             </div>
-          ) : summary ? (
+          ) : summary || hisaab?.deterministicDailySummary ? (
             <div style={{ padding: 14, borderRadius: 10, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <span className="badge badge-neutral" style={{ marginBottom: 8 }}>Deterministic Summary</span>
-              <p style={{ fontSize: '0.9rem', margin: 0, color: 'var(--text-secondary)' }}>{summary.spokenSummaryText}</p>
+              <p style={{ fontSize: '0.9rem', margin: 0, color: 'var(--text-secondary)' }}>
+                {summary?.spokenSummaryText || hisaab?.deterministicDailySummary}
+              </p>
             </div>
           ) : null}
 

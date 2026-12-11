@@ -491,6 +491,7 @@ export async function completeFollowUp(id: string): Promise<{ followUp: FollowUp
 export async function getAajKaHisaab(date?: string): Promise<{
   date: string;
   visitsMentioned?: number;
+  latestSessionId?: string;
   totalVisitEntries: number;
   uniqueBeneficiariesCount: number;
   unnamedEntriesCount: number;
@@ -508,6 +509,7 @@ export async function getAajKaHisaab(date?: string): Promise<{
     place?: string;
     summary: string;
   }>;
+  deterministicDailySummary?: string;
   records: BeneficiaryRecord[];
 }> {
   const q = date ? `?date=${encodeURIComponent(date)}` : '';

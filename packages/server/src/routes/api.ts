@@ -1135,11 +1135,20 @@ export function createApiRouter(
     const targetDate = typeof req.query.date === 'string' && req.query.date.trim()
       ? req.query.date.trim()
       : toIstDateString();
-    const allRecords = await store.listAllRecords(workerId);
+    const [allRecords, allSessions, allFollowUps] = await Promise.all([
+      store.listAllRecords(workerId),
+      store.listSessions(workerId),
+      store.listFollowUps(workerId)
+    ]);
+
     const todayRecords = allRecords.filter((r) => {
       if (!r.createdAt) return true;
       return toIstDateString(r.createdAt) === targetDate;
     });
+    const todaySessions = allSessions.filter((s) => !s.createdAt || toIstDateString(s.createdAt) === targetDate);
+    const summedMentions = todaySessions.reduce((acc, s) => acc + (s.visitsMentioned || 0), 0);
+    const visitsMentioned = summedMentions > 0 ? Math.max(summedMentions, todayRecords.length) : todayRecords.length;
+    const latestSessionId = todaySessions[0]?.id;
 
     const uniqueNames = new Set(
       todayRecords
@@ -1160,12 +1169,35 @@ export function createApiRouter(
     const openDangerFlags = todayRecords.flatMap((r) =>
       r.dangerFlags.filter((f) => !f.acknowledged).map((f) => ({ ...f, recordId: r.id, beneficiaryName: r.fields.name?.value || 'Unnamed' }))
     );
-    const followUps = (await store.listFollowUps(workerId)).filter(
-      (f) => f.status !== 'completed'
+    const followUps = allFollowUps.filter((f) => f.status !== 'completed');
+
+    const beneficiarySummaries = todayRecords.map((r, idx) => {
+      const name = r.fields.name?.value || `Unnamed Entry ${idx + 1}`;
+      const typeLabel = r.fields.beneficiaryType?.value?.replace('_', ' ') || 'visit';
+      const detail = r.fields.gestation?.value.raw || r.fields.age?.value.raw;
+      const place = r.fields.place?.value;
+      const parts = [typeLabel, detail, place ? `Village: ${place}` : undefined].filter(Boolean);
+      const fu = r.fields.followUp?.value.text ? `Follow-up: ${r.fields.followUp.value.text}` : undefined;
+      return {
+        recordId: r.id,
+        name,
+        status: r.status,
+        type: r.fields.beneficiaryType?.value,
+        place,
+        summary: [...parts, fu].filter(Boolean).join(' · ')
+      };
+    });
+
+    const deterministicSummaryObj = generateDayCloseSummary(
+      latestSessionId || 'today',
+      todayRecords,
+      visitsMentioned
     );
 
     res.json({
       date: targetDate,
+      visitsMentioned,
+      latestSessionId,
       totalVisitEntries: todayRecords.length,
       uniqueBeneficiariesCount: uniqueNames.size,
       unnamedEntriesCount: todayRecords.filter((r) => !r.fields.name?.value).length,
@@ -1175,6 +1207,8 @@ export function createApiRouter(
       servicesRecorded,
       openDangerFlags,
       pendingFollowUps: followUps,
+      beneficiarySummaries,
+      deterministicDailySummary: deterministicSummaryObj.spokenSummaryText,
       records: todayRecords
     });
   });

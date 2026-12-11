@@ -111,10 +111,16 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     if (!editingNameVal.trim()) return;
     setErrorMsg(null);
     try {
-      await patchRecord(recordId, { name: editingNameVal.trim() });
+      const updated = await patchRecord(recordId, { name: editingNameVal.trim() });
       setEditingNameId(null);
       setEditingNameVal('');
-      await loadPersistedRecords();
+      const refreshed = await listRecords({ view: 'all' });
+      setAllStoredRecords(refreshed);
+      onRecordsUpdated(
+        sessionRecords.length > 0
+          ? sessionRecords.map((r) => (r.id === recordId ? updated.record : r))
+          : refreshed
+      );
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to update name');
     }

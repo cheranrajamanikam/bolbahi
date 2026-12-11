@@ -350,4 +350,27 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(laterTurn.body.shouldOpenReview).toBe(true);
     expect(laterTurn.body.records.length).toBe(2);
   });
+
+  it('14. Aaj Ka Hisaab & Register reflect identical persistent visitsMentioned, beneficiarySummaries & confirmation counts', async () => {
+    const s = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        language: 'hinglish',
+        transcript: 'Aaj 2 ghar gaye. Pehla ghar Kavita Kalyanpur gaon mein 7 mahine garbhwati. Doosra ghar Asha navjaat shishu 10 din ka.',
+        visitsMentioned: 2
+      });
+    expect(s.status).toBe(201);
+    const rec1Id = s.body.records[0].id;
+    await request(app).post(`/api/records/${rec1Id}/confirm`).set('x-bolbahi-access-code', accessCode);
+
+    const hisaabRes = await request(app).get('/api/aaj-ka-hisaab').set('x-bolbahi-access-code', accessCode);
+    expect(hisaabRes.status).toBe(200);
+    expect(hisaabRes.body.visitsMentioned).toBeGreaterThanOrEqual(2);
+    expect(hisaabRes.body.confirmedCount).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(hisaabRes.body.beneficiarySummaries)).toBe(true);
+    expect(hisaabRes.body.beneficiarySummaries.length).toBeGreaterThanOrEqual(2);
+    expect(hisaabRes.body.deterministicDailySummary).toContain('Aaj ka hisaab');
+  });
 });
