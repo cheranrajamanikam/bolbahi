@@ -154,4 +154,29 @@ describe('Web App Test Suite', () => {
     expect(setSoundCuesEnabled(false)).toBe(false);
     expect(playSoundCue('saved')).toBe(false);
   });
+
+  it('12. VoiceOrb capability safely degrades to 2D on SSR, reduced-motion, low-end hardware, or disabled WebGL', async () => {
+    const { detectVoiceOrbCapability } = await import('../src/components/VoiceOrb');
+    const { vi } = await import('vitest');
+    // Node/SSR has no window -> must fall back safely
+    expect(detectVoiceOrbCapability().canUse3D).toBe(false);
+
+    try {
+      vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({}) }) });
+      vi.stubGlobal('navigator', { hardwareConcurrency: 4 });
+      vi.stubGlobal('window', {
+        location: { search: '' },
+        matchMedia: () => ({ matches: true })
+      });
+      expect(detectVoiceOrbCapability()).toEqual({ canUse3D: false, reducedMotion: true, reason: 'reduced-motion' });
+
+      vi.stubGlobal('window', {
+        location: { search: '?webgl=0' },
+        matchMedia: () => ({ matches: false })
+      });
+      expect(detectVoiceOrbCapability()).toEqual({ canUse3D: false, reducedMotion: false, reason: 'no-webgl' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

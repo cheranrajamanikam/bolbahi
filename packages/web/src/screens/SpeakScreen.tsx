@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Language, translations } from '../i18n';
+import { VoiceOrb, VoiceOrbState } from '../components/VoiceOrb';
 import {
   createSession,
   getAssistantGreeting,
@@ -937,8 +938,19 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
 
           {/* Voice Recording & Input Dock */}
           <div className="glass-panel-strong" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Circular Mic Hero + Status */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+            {/* Circular Mic Hero + 3D/2D Voice Orb + Status */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+              {(() => {
+                const orbState: VoiceOrbState =
+                  isRecording && !isPaused
+                    ? 'listening'
+                    : isSpeaking
+                      ? 'speaking'
+                      : isBusy || stage === 'checking' || stage === 'greeting'
+                        ? 'processing'
+                        : 'idle';
+                return <VoiceOrb state={orbState} audioLevel={audioLevel} size={88} />;
+              })()}
               {!isRecording ? (
                 <button
                   onClick={handlePressSpeak}

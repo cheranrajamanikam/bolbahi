@@ -1119,3 +1119,79 @@ html[data-low-text="true"] .studio-actions-grid button div > div:last-child,
 html[data-low-text="true"] .low-text-hide {
   display: none !important;
 }
+
+/* ==========================================
+   14. VOICE ORB (3D + 2D FALLBACK)
+   ========================================== */
+.voice-orb-shell {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.voice-orb-2d {
+  position: relative;
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #FCE8D5 0%, #F18B5E 34%, #E2573F 68%, #9A2E1E 100%);
+  box-shadow:
+    0 12px 26px -8px rgba(201, 66, 43, 0.5),
+    inset 0 2px 8px rgba(255, 245, 232, 0.65),
+    inset 0 -8px 14px rgba(110, 26, 16, 0.45);
+  transition: transform 0.14s ease-out;
+  will-change: transform;
+}
+
+.voice-orb-2d__core {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, rgba(255, 244, 230, 0.52), rgba(226, 87, 63, 0.15) 62%, transparent 100%);
+  filter: blur(2px);
+}
+
+.voice-orb-2d__sheen {
+  position: absolute;
+  top: 12%;
+  left: 18%;
+  width: 34%;
+  height: 22%;
+  border-radius: 50%;
+  background: rgba(255, 248, 238, 0.55);
+  transform: rotate(-24deg);
+  filter: blur(2px);
+}
+
+.voice-orb-2d--idle:not(.voice-orb-2d--reduced) {
+  animation: bolbahiOrbBreathe 3.6s ease-in-out infinite;
+}
+
+.voice-orb-2d--processing:not(.voice-orb-2d--reduced) {
+  animation: bolbahiOrbSwirl 1.5s linear infinite;
+}
+
+.voice-orb-2d--speaking:not(.voice-orb-2d--reduced) {
+  animation: bolbahiOrbSpeak 1.15s ease-in-out infinite;
+}
+
+@keyframes bolbahiOrbBreathe {
+  0%, 100% { transform: scale(0.97); }
+  50% { transform: scale(1.04); }
+}
+
+@keyframes bolbahiOrbSwirl {
+  0% { transform: rotate(0deg) scale(1.02); }
+  50% { transform: rotate(180deg) scale(1.06); }
+  100% { transform: rotate(360deg) scale(1.02); }
+}
+
+@keyframes bolbahiOrbSpeak {
+  0%, 100% { transform: scale(1); box-shadow: 0 10px 24px -6px rgba(226, 87, 63, 0.55), 0 0 0 0 rgba(226, 87, 63, 0.35); }
+  50% { transform: scale(1.09); box-shadow: 0 14px 30px -6px rgba(226, 87, 63, 0.65), 0 0 0 10px rgba(226, 87, 63, 0); }
+}
