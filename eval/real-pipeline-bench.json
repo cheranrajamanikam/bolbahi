@@ -1,0 +1,97 @@
+[
+  {
+    "id": "eval_01_en_3visits_gap",
+    "language": "en",
+    "transcript": "Today I visited three homes. First I saw Sunita in Kalyanpur village who is seven months pregnant and doing well. Next I visited Meena. Third I checked Radha's ten day old newborn baby in Rampur.",
+    "expectedVisits": 3,
+    "expectedRecords": [
+      { "name": "Sunita", "type": "pregnant_woman", "place": "Kalyanpur", "gestation": { "value": 7, "unit": "months" }, "forbiddenFields": ["age"] },
+      { "name": "Meena", "type": null, "place": null, "forbiddenFields": ["gestation", "age", "place"] },
+      { "name": "Radha", "type": "newborn", "place": "Rampur", "age": { "value": 10, "unit": "days" }, "forbiddenFields": ["gestation"] }
+    ]
+  },
+  {
+    "id": "eval_02_hinglish_2visits_negation",
+    "language": "hinglish",
+    "transcript": "aaj do ghar gaye. pehla ghar Savita ke yahan gaye jo 6 mahine ki garbhwati hai Rampur gaon mein aur usko bukhar nahi hai. doosra ghar Kavita ke yahan gaye jiska bachha 2 saal ka hai Kalyanpur mein.",
+    "expectedVisits": 2,
+    "expectedRecords": [
+      { "name": "Savita", "type": "pregnant_woman", "place": "Rampur", "gestation": { "value": 6, "unit": "months" }, "negated": ["fever", "bukhar"] },
+      { "name": "Kavita", "type": "child", "place": "Kalyanpur", "age": { "value": 2, "unit": "years" } }
+    ]
+  },
+  {
+    "id": "eval_03_hi_devanagari_2visits",
+    "language": "hi",
+    "transcript": "आज दो घरों में भेंट की। पहले सीता से मिले जो रामपुर गांव में सात महीने की गर्भवती हैं। उसके बाद रीना के नवजात शिशु को देखा जो पांच दिन का है और ठीक से दूध पी रहा है।",
+    "expectedVisits": 2,
+    "expectedRecords": [
+      { "name": "सीता", "nameAlt": "Sita", "type": "pregnant_woman", "place": "रामपुर", "placeAlt": "Rampur", "gestation": { "value": 7, "unit": "months" } },
+      { "name": "रीना", "nameAlt": "Reena", "type": "newborn", "place": null, "age": { "value": 5, "unit": "days" } }
+    ]
+  },
+  {
+    "id": "eval_04_kn_kannada_visit",
+    "language": "kn",
+    "transcript": "ಇಂದು ದೇವನಹಳ್ಳಿ ಗ್ರಾಮದಲ್ಲಿ ಲಕ್ಷ್ಮಿ ಮನೆಗೆ ಭೇಟಿ ನೀಡಿದೆ, ಅವರು 8 ತಿಂಗಳ ಗರ್ಭಿಣಿ ಮತ್ತು ಆರೋಗ್ಯವಾಗಿದ್ದಾರೆ.",
+    "expectedVisits": 1,
+    "expectedRecords": [
+      { "name": "ಲಕ್ಷ್ಮಿ", "nameAlt": "Lakshmi", "type": "pregnant_woman", "place": "ದೇವನಹಳ್ಳಿ", "placeAlt": "Devanahalli", "gestation": { "value": 8, "unit": "months" } }
+    ]
+  },
+  {
+    "id": "eval_05_ta_tamil_2visits",
+    "language": "ta",
+    "transcript": "இன்று மதுரை கிராமத்தில் கலைச்செல்வி வீட்டிற்கு சென்றேன், அவர் ஆறு மாத கர்ப்பிணி. பிறகு தேன்மொழி வீட்டில் பத்து நாள் பிறந்த குழந்தையை பார்த்தேன்.",
+    "expectedVisits": 2,
+    "expectedRecords": [
+      { "name": "கலைச்செல்வி", "nameAlt": "Kalaichelvi", "type": "pregnant_woman", "place": "மதுரை", "placeAlt": "Madurai", "gestation": { "value": 6, "unit": "months" } },
+      { "name": "தேன்மொழி", "nameAlt": "Thenmozhi", "type": "newborn", "place": null, "age": { "value": 10, "unit": "days" } }
+    ]
+  },
+  {
+    "id": "eval_06_te_telugu_visit",
+    "language": "te",
+    "transcript": "ఈ రోజు మేడ్చల్ గ్రామంలో పద్మ ఇంటికి వెళ్ళాను, ఆమె 5 నెలల గర్భిణి, జ్వరం లేదు.",
+    "expectedVisits": 1,
+    "expectedRecords": [
+      { "name": "పద్మ", "nameAlt": "Padma", "type": "pregnant_woman", "place": "మేడ్చల్", "placeAlt": "Medchal", "gestation": { "value": 5, "unit": "months" }, "negated": ["fever"] }
+    ]
+  },
+  {
+    "id": "eval_07_ml_malayalam_visit",
+    "language": "ml",
+    "transcript": "ഇന്ന് ആലുവ ഗ്രാമത്തിൽ അഞ്ജലി യുടെ വീട്ടിൽ പോയി, 3 വയസ്സുള്ള കുട്ടിക്ക് പനി ഇല്ല.",
+    "expectedVisits": 1,
+    "expectedRecords": [
+      { "name": "അഞ്ജലി", "nameAlt": "Anjali", "type": "child", "place": "ആലുവ", "placeAlt": "Aluva", "age": { "value": 3, "unit": "years" }, "negated": ["fever"] }
+    ]
+  },
+  {
+    "id": "eval_08_en_danger_followup",
+    "language": "en",
+    "transcript": "Visited Pooja in Sitapur village, eight months pregnant with severe headache and blurred vision. Follow-up needed tomorrow morning.",
+    "expectedVisits": 1,
+    "expectedRecords": [
+      { "name": "Pooja", "type": "pregnant_woman", "place": "Sitapur", "gestation": { "value": 8, "unit": "months" }, "expectFollowUp": true }
+    ]
+  },
+  {
+    "id": "eval_09_hinglish_incomplete_pronoun",
+    "language": "hinglish",
+    "transcript": "ek garbhwati mahila ke ghar gaye Sonpur mein. unka naam aur mahina baad mein note karna hai.",
+    "expectedVisits": 1,
+    "expectedRecords": [
+      { "name": null, "type": "pregnant_woman", "place": "Sonpur", "forbiddenFields": ["name", "gestation", "age"] }
+    ]
+  },
+  {
+    "id": "eval_10_hi_devanagari_newborn_followup",
+    "language": "hi",
+    "transcript": "ममता के घर गए नंदगांव में जिनका नवजात शिशु बारह दिन का है। कल दोबारा वजन जांच के लिए जाना है।",
+    "expectedVisits": 1,
+    "expectedRecords": [
+      { "name": "ममता", "nameAlt": "Mamta", "type": "newborn", "place": "नंदगांव", "placeAlt": "Nandgaon", "age": { "value": 12, "unit": "days" }, "expectFollowUp": true }
+    ]
+  }
+]

@@ -1,0 +1,148 @@
+{
+  "summary": {
+    "exactSegCount": 10,
+    "totalCases": 10,
+    "totalExpectedVisits": 15,
+    "totalCapturedVisits": 15,
+    "totalMatched": 55,
+    "totalFields": 55,
+    "fieldPct": 100,
+    "totalInvented": 1,
+    "medMs": 1114,
+    "worstMs": 2016
+  },
+  "rows": [
+    {
+      "id": "eval_01_en_3visits_gap",
+      "language": "en",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 3,
+      "capturedVisits": 3,
+      "fieldsMatched": 9,
+      "fieldsTotal": 9,
+      "inventedFields": [],
+      "latencyMs": 2016,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_02_hinglish_2visits_negation",
+      "language": "hinglish",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 2,
+      "capturedVisits": 2,
+      "fieldsMatched": 8,
+      "fieldsTotal": 8,
+      "inventedFields": [],
+      "latencyMs": 1370,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_03_hi_devanagari_2visits",
+      "language": "hi",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 2,
+      "capturedVisits": 2,
+      "fieldsMatched": 7,
+      "fieldsTotal": 7,
+      "inventedFields": [],
+      "latencyMs": 1401,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_04_kn_kannada_visit",
+      "language": "kn",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 1,
+      "capturedVisits": 1,
+      "fieldsMatched": 4,
+      "fieldsTotal": 4,
+      "inventedFields": [],
+      "latencyMs": 993,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_05_ta_tamil_2visits",
+      "language": "ta",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 2,
+      "capturedVisits": 2,
+      "fieldsMatched": 7,
+      "fieldsTotal": 7,
+      "inventedFields": [],
+      "latencyMs": 1332,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_06_te_telugu_visit",
+      "language": "te",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 1,
+      "capturedVisits": 1,
+      "fieldsMatched": 4,
+      "fieldsTotal": 4,
+      "inventedFields": [],
+      "latencyMs": 972,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_07_ml_malayalam_visit",
+      "language": "ml",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 1,
+      "capturedVisits": 1,
+      "fieldsMatched": 4,
+      "fieldsTotal": 4,
+      "inventedFields": [],
+      "latencyMs": 1100,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_08_en_danger_followup",
+      "language": "en",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 1,
+      "capturedVisits": 1,
+      "fieldsMatched": 5,
+      "fieldsTotal": 5,
+      "inventedFields": [],
+      "latencyMs": 993,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_09_hinglish_incomplete_pronoun",
+      "language": "hinglish",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 1,
+      "capturedVisits": 1,
+      "fieldsMatched": 2,
+      "fieldsTotal": 2,
+      "inventedFields": [
+        "unnamed.name=\"Mahila\""
+      ],
+      "latencyMs": 918,
+      "notes": "Clean"
+    },
+    {
+      "id": "eval_10_hi_devanagari_newborn_followup",
+      "language": "hi",
+      "extractorUsed": "llm",
+      "providerDetail": "gemini (gemini-3.5-flash-lite)",
+      "expectedVisits": 1,
+      "capturedVisits": 1,
+      "fieldsMatched": 5,
+      "fieldsTotal": 5,
+      "inventedFields": [],
+      "latencyMs": 1127,
+      "notes": "Clean"
+    }
+  ]
+}
