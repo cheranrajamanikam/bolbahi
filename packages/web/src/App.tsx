@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Language } from './i18n';
+import { getTranslation, Language, NATIVE_LANGUAGES } from './i18n';
 import { Screen } from './components/Navbar';
+import { speakSentenceQueue, stopQueuedSpeech, unlockBrowserAudio } from './ttsPlayer';
 import { SpeakScreen } from './screens/SpeakScreen';
 import { ReviewScreen } from './screens/ReviewScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -40,7 +41,9 @@ import {
   ChevronRight,
   Type,
   Eye,
-  Key
+  Key,
+  Volume2,
+  Square
 } from 'lucide-react';
 
 // Extend Screen type to include settings and notifications
@@ -88,14 +91,17 @@ function formatTodayDate(): string {
   });
 }
 
-const LANGUAGES: { code: Language; label: string; script: string }[] = [
-  { code: 'hi', label: 'Hindi', script: 'हिन्दी' },
-  { code: 'kn', label: 'Kannada', script: 'ಕನ್ನಡ' },
-  { code: 'ta', label: 'Tamil', script: 'தமிழ்' },
-  { code: 'te', label: 'Telugu', script: 'తెలుగు' },
-  { code: 'ml', label: 'Malayalam', script: 'മലയാളം' },
-  { code: 'en', label: 'English', script: 'English' }
-];
+function getInitialLanguage(): Language {
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem('bolbahi_language') as Language | null;
+    if (saved && ['hi', 'kn', 'ta', 'te', 'ml', 'en'].includes(saved)) {
+      return saved;
+    }
+  }
+  return 'hi';
+}
+
+const LANGUAGES = NATIVE_LANGUAGES.map((l) => ({ code: l.code, label: l.englishName, script: l.nativeLabel, bcp47: l.bcp47 }));
 
 interface DockItem {
   id: AppScreen;
@@ -107,7 +113,16 @@ interface DockItem {
 
 export const App: React.FC = () => {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('dashboard');
-  const [lang, setLang] = useState<Language>('hi');
+  const [lang, setLangState] = useState<Language>(() => getInitialLanguage());
+  const setLang = useCallback((next: Language) => {
+    setLangState(next);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('bolbahi_language', next);
+    }
+  }, []);
+  const t = getTranslation(lang);
+  const [unlockSpeaking, setUnlockSpeaking] = useState(false);
+  const [unlockTtsNotice, setUnlockTtsNotice] = useState<string | null>(null);
   const [isLargePrint, setIsLargePrint] = useState(false);
   const [isHighContrast, setIsHighContrast] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => getInitialTheme());
@@ -237,12 +252,12 @@ export const App: React.FC = () => {
 
   const dockItems: DockItem[] = [
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard, section: 'main' },
-    { id: 'speak', label: 'Speak', icon: Mic, section: 'main' },
-    { id: 'review', label: 'Review', icon: ClipboardCheck, badge: pendingReviewCount || undefined, section: 'main' },
-    { id: 'summary', label: 'Aaj Ka Hisaab', icon: BarChart3, section: 'main' },
-    { id: 'register', label: 'Register', icon: BookOpen, section: 'main' },
-    { id: 'memory', label: 'Memory', icon: Database, section: 'workspace' },
-    { id: 'accuracy', label: 'Accuracy & Limits', icon: ShieldAlert, section: 'workspace' },
+    { id: 'speak', label: t.navSpeak, icon: Mic, section: 'main' },
+    { id: 'review', label: t.navReview, icon: ClipboardCheck, badge: pendingReviewCount || undefined, section: 'main' },
+    { id: 'summary', label: t.navDashboard, icon: BarChart3, section: 'main' },
+    { id: 'register', label: t.navRegister, icon: BookOpen, section: 'main' },
+    { id: 'memory', label: t.navMemory, icon: Database, section: 'workspace' },
+    { id: 'accuracy', label: t.navAccuracy, icon: ShieldAlert, section: 'workspace' },
     { id: 'health', label: 'API Health', icon: Wifi, section: 'workspace' },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: pendingReviewCount || undefined, section: 'system' },
     { id: 'settings', label: 'Settings', icon: Settings, section: 'system' },
@@ -352,6 +367,7 @@ export const App: React.FC = () => {
             return (
               <button
                 key={item.id}
+                data-nav={item.id}
                 className={`dock-item${isActive ? ' active' : ''}`}
                 onClick={() => navigate(item.id as AppScreen)}
                 title={dockCollapsed ? item.label : undefined}
@@ -386,6 +402,7 @@ export const App: React.FC = () => {
             return (
               <button
                 key={item.id}
+                data-nav={item.id}
                 className={`dock-item${isActive ? ' active' : ''}`}
                 onClick={() => navigate(item.id as AppScreen)}
                 title={dockCollapsed ? item.label : undefined}
@@ -405,6 +422,7 @@ export const App: React.FC = () => {
             return (
               <button
                 key={item.id}
+                data-nav={item.id}
                 className={`dock-item${isActive ? ' active' : ''}`}
                 onClick={() => navigate(item.id as AppScreen)}
                 title={dockCollapsed ? item.label : undefined}
@@ -555,6 +573,7 @@ export const App: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="Unlock BolBahi Workspace"
+            data-testid="unlock-dialog"
             style={{
               position: 'fixed',
               inset: 0,
@@ -567,18 +586,85 @@ export const App: React.FC = () => {
               padding: 16
             }}
           >
-            <div className="glass-panel-strong" style={{ maxWidth: 440, width: '100%', padding: 26, borderRadius: 20 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(226,87,63,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Key size={19} color="#E2573F" />
+            <div className="glass-panel-strong" style={{ maxWidth: 480, width: '100%', padding: 26, borderRadius: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(226,87,63,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Key size={19} color="#E2573F" />
+                  </div>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>{t.unlockTitle}</h2>
+                    <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      {t.unlockSubtitle}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Unlock BolBahi Workspace</h2>
-                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Enter your workspace access code once to start a secure session cookie.
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  data-testid="unlock-speaker-btn"
+                  aria-label={unlockSpeaking ? t.unlockStopAudio : t.unlockReadAloud}
+                  title={unlockSpeaking ? t.unlockStopAudio : t.unlockReadAloud}
+                  onClick={() => {
+                    if (unlockSpeaking) {
+                      stopQueuedSpeech();
+                      setUnlockSpeaking(false);
+                      return;
+                    }
+                    unlockBrowserAudio();
+                    const bcp47 = LANGUAGES.find((l) => l.code === lang)?.bcp47 || 'hi-IN';
+                    speakSentenceQueue(t.unlockSpokenInstructions, {
+                      languageCode: bcp47,
+                      pace: 1.0,
+                      suppressAuthPrompt: true,
+                      onNotice: (n) => setUnlockTtsNotice(n),
+                      onPlayingChange: (playing) => setUnlockSpeaking(playing)
+                    });
+                  }}
+                  className="btn-secondary"
+                  style={{ minHeight: 44, minWidth: 44, padding: '8px 12px', flexShrink: 0 }}
+                >
+                  {unlockSpeaking ? <Square size={16} /> : <Volume2 size={16} />}
+                  <span style={{ fontSize: '0.78rem' }}>{unlockSpeaking ? t.unlockStopAudio : t.unlockReadAloud}</span>
+                </button>
               </div>
+
+              {/* Native-script Language Picker (Feature 1) */}
+              <div role="group" aria-label="Select interface language" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginBottom: 14 }}>
+                {NATIVE_LANGUAGES.map((opt) => {
+                  const selected = lang === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      data-testid={`login-lang-${opt.code}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        stopQueuedSpeech();
+                        setUnlockSpeaking(false);
+                        setUnlockTtsNotice(null);
+                        setLang(opt.code);
+                      }}
+                      className={selected ? 'btn-primary' : 'btn-secondary'}
+                      style={{
+                        minHeight: 44,
+                        padding: '6px 8px',
+                        fontSize: '0.84rem',
+                        fontWeight: selected ? 700 : 600,
+                        background: selected ? 'var(--terracotta-gradient)' : undefined,
+                        borderColor: selected ? 'transparent' : undefined
+                      }}
+                    >
+                      {opt.nativeLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {unlockTtsNotice && (
+                <div className="badge badge-info" style={{ width: '100%', marginBottom: 10, padding: '6px 10px' }}>
+                  {unlockTtsNotice}
+                </div>
+              )}
 
               {accessError && (
                 <div className="badge badge-danger" style={{ width: '100%', padding: '8px 12px', borderRadius: 8, marginBottom: 12 }}>
@@ -595,6 +681,8 @@ export const App: React.FC = () => {
                   setAccessError(null);
                   try {
                     await unlockWorkspace(code);
+                    stopQueuedSpeech();
+                    setUnlockSpeaking(false);
                     setAccessPromptInput('');
                     setNeedsAccessCode(false);
                     await refreshRecordsFromServer();
@@ -609,17 +697,22 @@ export const App: React.FC = () => {
                 <input
                   type="password"
                   autoFocus
+                  data-testid="access-code-input"
                   value={accessPromptInput}
                   onChange={(e) => setAccessPromptInput(e.target.value)}
-                  placeholder="Enter workspace access code"
+                  placeholder={t.codePlaceholder}
                   aria-label="Workspace access code"
                 />
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  <button type="submit" disabled={unlockBusy || !accessPromptInput.trim()} className="btn-primary" style={{ background: 'var(--terracotta-gradient)', border: 'none', minHeight: 40, width: '100%' }}>
-                    {unlockBusy ? 'Unlocking...' : 'Unlock Workspace'}
+                  <button type="submit" data-testid="unlock-submit-btn" disabled={unlockBusy || !accessPromptInput.trim()} className="btn-primary" style={{ background: 'var(--terracotta-gradient)', border: 'none', minHeight: 44, width: '100%' }}>
+                    {unlockBusy ? t.unlockBusy : t.unlockBtn}
                   </button>
                 </div>
               </form>
+
+              <p style={{ margin: '10px 0 0', fontSize: '0.74rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                {t.unlockNativeNotice}
+              </p>
             </div>
           </div>
         )}
@@ -697,6 +790,7 @@ export const App: React.FC = () => {
           <SettingsScreen
             lang={lang}
             worker={worker}
+            onLanguageChange={setLang}
             onDataChanged={refreshRecordsFromServer}
             onOpenAuthModal={() => setShowNavbarAuthModal(true)}
           />

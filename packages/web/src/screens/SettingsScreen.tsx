@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Language } from '../i18n';
+import { getTranslation, Language, NATIVE_LANGUAGES } from '../i18n';
 import {
   clearDemoData,
   deleteAllData,
@@ -22,15 +22,19 @@ import {
 interface SettingsScreenProps {
   lang: Language;
   worker: WorkerProfile | null;
+  onLanguageChange?: (lang: Language) => void;
   onDataChanged: () => void;
   onOpenAuthModal: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  lang,
   worker,
+  onLanguageChange,
   onDataChanged,
   onOpenAuthModal
 }) => {
+  const t = getTranslation(lang);
   const [accessCodeInput, setAccessCodeInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -137,6 +141,43 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       )}
 
       <div className="grid-2">
+        {/* Language & Speech Setting (Feature 1) */}
+        <section className="glass-panel" style={{ padding: 22 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <Sparkles size={20} color="var(--terracotta)" />
+            <h2 style={{ fontSize: '1.15rem' }}>{t.languageSelect} App &amp; Voice Language</h2>
+          </div>
+          <p className="text-muted" style={{ fontSize: '0.88rem', marginBottom: 12 }}>
+            Drives UI labels, spoken replies, and STT defaults. {t.unlockNativeNotice}
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+            {NATIVE_LANGUAGES.map((opt) => {
+              const selected = lang === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  data-testid={`settings-lang-${opt.code}`}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    onLanguageChange?.(opt.code);
+                    setStatusMsg({ ok: true, text: `Language updated to ${opt.nativeLabel} (${opt.englishName}).` });
+                  }}
+                  className={selected ? 'btn-primary' : 'btn-secondary'}
+                  style={{
+                    minHeight: 44,
+                    fontSize: '0.86rem',
+                    background: selected ? 'var(--terracotta-gradient)' : undefined,
+                    borderColor: selected ? 'transparent' : undefined
+                  }}
+                >
+                  {opt.nativeLabel}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* Demo Data Panel */}
         <section className="glass-panel" style={{ padding: 22 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>

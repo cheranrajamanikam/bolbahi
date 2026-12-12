@@ -78,7 +78,12 @@ function notifyAuthRequired(): void {
   }
 }
 
-async function apiFetch(path: string, init: RequestInit = {}, extraHeaders: Record<string, string> = {}): Promise<Response> {
+async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+  extraHeaders: Record<string, string> = {},
+  suppressAuthPrompt = false
+): Promise<Response> {
   const mergedHeaders = getHeaders({
     ...(init.headers as Record<string, string> | undefined),
     ...extraHeaders
@@ -88,7 +93,7 @@ async function apiFetch(path: string, init: RequestInit = {}, extraHeaders: Reco
     credentials: 'include',
     headers: mergedHeaders
   });
-  if (res.status === 401 && !path.startsWith('/auth/')) {
+  if (res.status === 401 && !path.startsWith('/auth/') && !suppressAuthPrompt) {
     notifyAuthRequired();
   }
   return res;
@@ -244,14 +249,23 @@ export async function transcribeChunk(
 export async function synthesizeSpeech(
   text: string,
   languageCode: string = 'hi-IN',
-  pace: number = 1.0
+  pace: number = 1.0,
+  suppressAuthPrompt: boolean = false
 ): Promise<{ audioBase64?: string; mimeType?: string; provider: 'sarvam' | 'browser-fallback'; fallbackReason?: string }> {
-  const res = await apiFetch('/tts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, languageCode, pace })
-  });
+  const res = await apiFetch(
+    '/tts',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, languageCode, pace })
+    },
+    {},
+    suppressAuthPrompt
+  );
   if (res.status === 401) {
+    if (suppressAuthPrompt) {
+      return { provider: 'browser-fallback', fallbackReason: 'Workspace locked (using browser speech fallback)' };
+    }
     return safeJson(res);
   }
   if (!res.ok) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { translations } from '../src/i18n';
+import { getTranslation, NATIVE_LANGUAGES, translations } from '../src/i18n';
 import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
@@ -60,5 +60,15 @@ describe('Web App Test Suite', () => {
     const bytes = new Uint8Array(buf);
     expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('RIFF');
     expect(String.fromCharCode(...bytes.slice(8, 12))).toBe('WAVE');
+  });
+
+  it('6. Per-language i18n bundles include native labels and English fallback', () => {
+    expect(NATIVE_LANGUAGES.map((l) => l.code)).toEqual(['hi', 'kn', 'ta', 'te', 'ml', 'en']);
+    for (const opt of NATIVE_LANGUAGES) {
+      const dict = getTranslation(opt.code);
+      expect(dict.unlockTitle).toBeTruthy();
+      expect(dict.unlockSpokenInstructions).toBeTruthy();
+      expect(dict.codePlaceholder).not.toContain('bolbahi2026');
+    }
   });
 });

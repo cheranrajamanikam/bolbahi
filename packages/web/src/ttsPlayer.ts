@@ -4,6 +4,7 @@ export interface QueuedSpeechOptions {
   languageCode: string;
   pace?: number;
   muted?: boolean;
+  suppressAuthPrompt?: boolean;
   onNotice?: (notice: string) => void;
   onPlayingChange?: (speaking: boolean) => void;
 }
@@ -182,7 +183,7 @@ export async function speakSentenceQueue(
   opts.onPlayingChange?.(true);
 
   const ttsRequests = sentences.map((sentence) =>
-    synthesizeSpeech(sentence, opts.languageCode, pace).catch((err: any) => ({
+    synthesizeSpeech(sentence, opts.languageCode, pace, opts.suppressAuthPrompt).catch((err: any) => ({
       provider: 'browser-fallback' as const,
       fallbackReason: err?.message || 'Network failure'
     }))
