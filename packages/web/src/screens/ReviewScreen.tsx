@@ -94,6 +94,22 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [roleTemplate, setRoleTemplate] = useState<RoleTemplateId>(() => getRoleTemplateConfig());
   const [openHistoryId, setOpenHistoryId] = useState<string | null>(null);
   const [historyMap, setHistoryMap] = useState<Record<string, RecordHistoryEntry[]>>({});
+  const [stampedRecordId, setStampedRecordId] = useState<{ id: string; label: string } | null>(null);
+  const stampTimeoutRef = React.useRef<any>(null);
+
+  const triggerStamp = (id: string, label: string) => {
+    setStampedRecordId({ id, label });
+    try {
+      const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (!reduced && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(18);
+      }
+    } catch {
+      // Haptics unsupported
+    }
+    if (stampTimeoutRef.current) clearTimeout(stampTimeoutRef.current);
+    stampTimeoutRef.current = setTimeout(() => setStampedRecordId(null), 2800);
+  };
 
   const handleToggleHistory = async (recordId: string) => {
     if (openHistoryId === recordId) {
@@ -181,6 +197,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       });
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setEditingRecordId(null);
+      triggerStamp(recordId, 'SAVED');
       setStatusMessage('Partial changes saved safely. Original transcript preserved.');
     } catch (err: any) {
       setErrorMessage('Failed to save partial edits: ' + err.message);
@@ -198,6 +215,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       const res = await applyRecordCorrection(recordId, text, 'text');
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setCorrectionInputs((prev) => ({ ...prev, [recordId]: '' }));
+      triggerStamp(recordId, 'SAVED');
       setStatusMessage('Correction applied and audit history updated.');
     } catch (err: any) {
       setErrorMessage('Failed to apply correction: ' + err.message);
@@ -233,6 +251,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         return;
       }
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
+      triggerStamp(recordId, 'CONFIRMED');
       setStatusMessage('Record officially confirmed!');
     } catch (err: any) {
       setErrorMessage('Confirmation failed: ' + err.message);
@@ -402,6 +421,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         <span className={`badge ${isConfirmed ? 'badge-success' : blockingIssues.length > 0 ? 'badge-warning' : 'badge-info'}`}>
                           {record.status.replace(/_/g, ' ').toUpperCase()}
                         </span>
+                        {stampedRecordId?.id === record.id && (
+                          <span data-testid="ink-stamp-saved" className="ink-stamp-seal">{stampedRecordId.label}</span>
+                        )}
                       </div>
                       <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 4 }}>
                         “{record.segmentTranscript}”

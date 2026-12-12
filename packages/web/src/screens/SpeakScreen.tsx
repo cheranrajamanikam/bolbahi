@@ -128,6 +128,23 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [offlineDrafts, setOfflineDrafts] = useState<OfflineDraftItem[]>(() => listOfflineDrafts());
   const [syncingOffline, setSyncingOffline] = useState(false);
+  const [stampedRecordIds, setStampedRecordIds] = useState<Set<string>>(() => new Set());
+  const stampTimerRef = useRef<any>(null);
+
+  const triggerSaveStamp = (savedIds: string[]) => {
+    if (savedIds.length === 0) return;
+    setStampedRecordIds(new Set(savedIds));
+    try {
+      const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (!reduced && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(18);
+      }
+    } catch {
+      // Haptics unsupported on desktop
+    }
+    if (stampTimerRef.current) clearTimeout(stampTimerRef.current);
+    stampTimerRef.current = setTimeout(() => setStampedRecordIds(new Set()), 2800);
+  };
 
   const timerRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -534,6 +551,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       setStage('saving');
       setConversationState('SAVING');
       if (res.records.length > 0) {
+        triggerSaveStamp(res.records.map((r) => r.id));
         playSoundCue('saved', { isTtsSpeaking: isSpeakingRef.current, muted: isMuted });
       }
       await new Promise((r) => setTimeout(r, 120));
@@ -1227,9 +1245,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                       <strong style={{ fontSize: '0.94rem' }}>
                         {r.fields.name?.value || 'Unnamed Beneficiary'}
                       </strong>
-                      <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
-                        {r.status.replace(/_/g, ' ')}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {stampedRecordIds.has(r.id) && (
+                          <span data-testid="ink-stamp-saved" className="ink-stamp-seal">SAVED</span>
+                        )}
+                        <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
+                          {r.status.replace(/_/g, ' ')}
+                        </span>
+                      </div>
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                       {r.fields.beneficiaryType?.value?.replace('_', ' ') || 'Type pending'}

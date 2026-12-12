@@ -1195,3 +1195,47 @@ html[data-low-text="true"] .low-text-hide {
   0%, 100% { transform: scale(1); box-shadow: 0 10px 24px -6px rgba(226, 87, 63, 0.55), 0 0 0 0 rgba(226, 87, 63, 0.35); }
   50% { transform: scale(1.09); box-shadow: 0 14px 30px -6px rgba(226, 87, 63, 0.65), 0 0 0 10px rgba(226, 87, 63, 0); }
 }
+
+/* ==========================================
+   15. INK-STAMP SAVED ANIMATION
+   ========================================== */
+.ink-stamp-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 2px solid var(--vermilion, #E2573F);
+  border-radius: 6px;
+  color: var(--vermilion, #E2573F);
+  background: rgba(226, 87, 63, 0.08);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  transform: rotate(-4deg);
+  animation: bolbahiInkStamp 320ms cubic-bezier(0.22, 1.35, 0.36, 1) both;
+  pointer-events: none;
+  user-select: none;
+}
+
+@keyframes bolbahiInkStamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.85) rotate(-12deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.93) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-stamp-seal {
+    animation: none !important;
+    transform: none !important;
+  }
+}
