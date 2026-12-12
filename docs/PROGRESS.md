@@ -21,8 +21,8 @@
 | 13 | Append-Only Record History | EXTENDED | **PASS** | `81/81` unit (`v2-workflows.test.ts` #22), `playwright-gate` (`recordHistory=PASS`, 0 errors) | `storage.ts`, `postgres-store.ts`, `routes/api.ts`, `web/api.ts`, `ReviewScreen.tsx` | Chronological append-only `audit_logs` + `corrections` timeline in Review |
 | 14 | Voice Search (`show Sunita's visits`) | EXTENDED | **PASS** | `82/82` unit (`v2-workflows.test.ts` #23), `playwright-gate` (`voiceSearch=PASS`, 0 errors) | `core/types.ts`, `assistant-service.ts`, `web/api.ts`, `SpeakScreen.tsx` | Deterministic DB search spoken & shown; zero phantom visits |
 | 15 | Area Summary (Village/Location counts) | EXTENDED | **PASS** | `83/83` unit (`v2-workflows.test.ts` #24), `playwright-gate` (`areaSummary=PASS`, 0 errors) | `routes/api.ts`, `web/api.ts`, `RegisterScreen.tsx`, `DashboardScreen.tsx` | Village/area breakdown in Register (filterable) & Aaj Ka Hisaab |
-| 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **IN PROGRESS** | — | — | Switch among supported languages by voice |
-| 17 | Big-Button Low-Text Mode | EXTENDED | **PENDING** | — | — | Larger targets & concise icons |
+| 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **PASS** | `84/84` unit (`v2-workflows.test.ts` #25), `playwright-gate` (`spokenLangSwitch=PASS`, Sarvam STT `NOT VERIFIED: HTTP 402`) | `assistant-service.ts`, `SpeakScreen.tsx`, `App.tsx`, `web/api.ts` | Switches among supported languages (`hi`/`hinglish`/`kn`/`ta`/`te`/`ml`/`en`); honest msg for unsupported |
+| 17 | Big-Button Low-Text Mode | EXTENDED | **IN PROGRESS** | — | — | Toggle with larger targets (`>=54px`), icons, concise text |
 | 18 | Mutable Sound Cues | EXTENDED | **PENDING** | — | — | Listening/saved tones never overlapping TTS |
 | 19 | PWA + Offline Draft Queue | EXTENDED | **PENDING** | — | — | Manifest + SW + local queue sync & status |
 | 20 | Push Notifications | EXTENDED | **PENDING** | — | — | Local feasibility / HTTPS web-push check |

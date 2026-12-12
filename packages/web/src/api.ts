@@ -304,7 +304,9 @@ export async function sendAssistantTurn(params: {
   summary: DayCloseSummary;
   dueList?: DueListItem[];
   searchResults?: VoiceSearchResultItem[];
-  clientCommand?: { type: 'slower'; speechRate: number };
+  clientCommand?:
+    | { type: 'slower'; speechRate: number }
+    | { type: 'switch_language'; language: SupportedLanguage };
   providerUsed: 'llm' | 'deterministic';
   extractorUsed?: 'llm' | 'rules-fallback' | 'rules';
   providerDetail?: string;

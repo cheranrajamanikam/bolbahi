@@ -753,4 +753,32 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(kalyan.totalCount).toBe(1);
     expect(kalyan.confirmedCount).toBe(1);
   });
+
+  it('25. Spoken language switch switches supported languages ("Kannada mein bolo") and rejects unsupported ones (Feature 16)', async () => {
+    const swRes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'Kannada mein bolo',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(swRes.status).toBe(200);
+    expect(swRes.body.clientCommand?.type).toBe('switch_language');
+    expect(swRes.body.clientCommand?.language).toBe('kn');
+    expect(swRes.body.reply.language).toBe('kn');
+    expect(swRes.body.records.length).toBe(0);
+
+    const unsupRes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'French mein bolo',
+        language: 'en',
+        consentGiven: true
+      });
+    expect(unsupRes.status).toBe(200);
+    expect(unsupRes.body.clientCommand).toBeUndefined();
+    expect(unsupRes.body.reply.text).toMatch(/not supported yet/i);
+  });
 });

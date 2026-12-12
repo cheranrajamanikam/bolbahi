@@ -49,6 +49,7 @@ import {
 
 interface SpeakScreenProps {
   lang: Language;
+  onLanguageChange?: (lang: Language) => void;
   onSessionReady: (data: {
     session: Session;
     records: BeneficiaryRecord[];
@@ -93,7 +94,7 @@ const LANG_OPTIONS: { code: SupportedLanguage; label: string; bcp47: string }[] 
   { code: 'en', label: 'English (India)', bcp47: 'en-IN' }
 ];
 
-export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, onRecordsLiveUpdate }) => {
+export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange, onSessionReady, onRecordsLiveUpdate }) => {
   const t = translations[lang] || translations.hi;
 
   const [consentGiven, setConsentGiven] = useState(false);
@@ -154,27 +155,35 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     getAssistantGreeting(selectedLanguage)
       .then((res) => {
         if (!mounted) return;
-        setMessages([
-          {
-            id: 'greeting_1',
-            role: 'assistant',
-            text: res.greeting,
-            language: selectedLanguage,
-            timestamp: new Date().toISOString()
-          }
-        ]);
+        setMessages((prev) =>
+          prev.length > 1
+            ? prev
+            : [
+                {
+                  id: 'greeting_1',
+                  role: 'assistant',
+                  text: res.greeting,
+                  language: selectedLanguage,
+                  timestamp: new Date().toISOString()
+                }
+              ]
+        );
       })
       .catch(() => {
         if (!mounted) return;
-        setMessages([
-          {
-            id: 'greeting_1',
-            role: 'assistant',
-            text: 'Namaste! Unlock your workspace access code once, then tap Speak to begin.',
-            language: selectedLanguage,
-            timestamp: new Date().toISOString()
-          }
-        ]);
+        setMessages((prev) =>
+          prev.length > 1
+            ? prev
+            : [
+                {
+                  id: 'greeting_1',
+                  role: 'assistant',
+                  text: 'Namaste! Unlock your workspace access code once, then tap Speak to begin.',
+                  language: selectedLanguage,
+                  timestamp: new Date().toISOString()
+                }
+              ]
+        );
       });
     return () => {
       mounted = false;
@@ -241,14 +250,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     }
   };
 
-  const speakText = async (text: string, paceOverride?: number): Promise<boolean> => {
+  const speakText = async (text: string, paceOverride?: number, langOverride?: SupportedLanguage): Promise<boolean> => {
     if (isMuted || !text.trim()) return false;
     pauseMicDuringPlayback();
     isSpeakingRef.current = true;
     setTtsNotice(null);
     try {
       return await speakSentenceQueue(text, {
-        languageCode: getBcp47(selectedLanguage),
+        languageCode: getBcp47(langOverride ?? selectedLanguage),
         pace: paceOverride ?? speechRate,
         muted: isMuted,
         onNotice: (notice) => setTtsNotice(notice),
@@ -419,6 +428,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
         setTimeout(resolve, 1500);
       });
     }
+    let sttErrMsg: string | null = null;
     if (!cancelledRef.current && mediaChunksRef.current.length > 0) {
       const assembled = new Blob(mediaChunksRef.current, { type: recMime });
       mediaChunksRef.current = [];
@@ -433,7 +443,8 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
           setSttBadge(res.provider === 'sarvam' ? `Sarvam STT (${res.mode || 'transcribe'})` : 'Mock STT (Dev)');
         }
       } catch (err: any) {
-        setSttBadge(`STT Error (${err.message})`);
+        sttErrMsg = err?.message || 'Transcription service error';
+        setSttBadge(`STT Error (${sttErrMsg})`);
       }
     }
     await Promise.allSettled(pendingTranscriptionsRef.current);
@@ -451,7 +462,11 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       sarvamTranscriptRef.current = '';
     } else {
       setStage('idle');
-      setErrorMsg('No speech was detected. Please try speaking again or type your visit below.');
+      setErrorMsg(
+        sttErrMsg
+          ? `Voice transcription unavailable (${sttErrMsg}). You can type your visit below.`
+          : 'No speech was detected. Please try speaking again or type your visit below.'
+      );
     }
   };
 
@@ -522,7 +537,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       if (nextRate !== undefined) {
         setSpeechRate(nextRate);
       }
-      await speakText(res.reply.text, nextRate);
+      const nextLang = res.clientCommand?.type === 'switch_language' ? res.clientCommand.language : undefined;
+      if (nextLang) {
+        setSelectedLanguage(nextLang);
+        if (nextLang !== 'hinglish') {
+          onLanguageChange?.(nextLang as Language);
+        }
+      }
+      await speakText(res.reply.text, nextRate, nextLang);
 
       if (res.shouldOpenReview && res.records.length > 0) {
         setStage('ready');

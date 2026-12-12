@@ -737,6 +737,7 @@ export const App: React.FC = () => {
         {currentScreen === 'speak' && (
           <SpeakScreen
             lang={lang}
+            onLanguageChange={setLang}
             onSessionReady={handleSessionReady}
             onRecordsLiveUpdate={handleRecordsLiveUpdate}
           />

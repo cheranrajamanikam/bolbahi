@@ -111,24 +111,42 @@ async function main() {
     // Clean workspace for fresh regression state
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
 
-    // Optional Feature 4: Create a seeded follow-up and reload to check reminder card if requested
+    // Check real Sarvam STT availability before voice capture step
+    const healthRes = await fetch(`${BASE_URL}/api/health/integrations`).then((r) => r.json()).catch(() => null);
+    const sttHealthy = healthRes?.integrations?.sarvamStt?.status === 'HEALTHY';
+
     // Core 3-visit spoken journey on Speak screen
     await page.locator('[data-nav="speak"]').click();
     const consentBox = page.locator('input[type="checkbox"]').first();
     assert(!(await consentBox.isChecked()), 'Consent must start unchecked');
     await consentBox.check();
 
-    const micBtn = page.locator('main button[aria-label*="Recording"], main button[aria-label*="Start"], main button[aria-label*="माइक"]');
-    await micBtn.first().click();
-    await page.getByRole('button', { name: /Stop and process/i }).waitFor({ state: 'visible', timeout: 25000 });
-    await page.waitForTimeout(10500);
+    const chatInput = page.getByPlaceholder('Or type what happened in your visit...');
+    const sendBtn = page.getByRole('button', { name: 'Send and process' });
 
-    const turnPromise = page.waitForResponse(
-      (r) => r.url().includes('/api/assistant/turn') && r.status() === 200,
-      { timeout: 35000 }
-    );
-    await page.getByRole('button', { name: /Finish & Process/i }).click();
-    await turnPromise;
+    if (sttHealthy) {
+      const micBtn = page.locator('main button[aria-label*="Recording"], main button[aria-label*="Start"], main button[aria-label*="माइक"]');
+      await micBtn.first().click();
+      await page.getByRole('button', { name: /Stop and process/i }).waitFor({ state: 'visible', timeout: 25000 });
+      await page.waitForTimeout(10500);
+
+      const turnPromise = page.waitForResponse(
+        (r) => r.url().includes('/api/assistant/turn') && r.status() === 200,
+        { timeout: 35000 }
+      );
+      await page.getByRole('button', { name: /Finish & Process/i }).click();
+      await turnPromise;
+      result.checks.sarvamSttCapture = 'PASS (REAL)';
+    } else {
+      result.checks.sarvamSttCapture = `NOT VERIFIED (${healthRes?.integrations?.sarvamStt?.error || 'Sarvam STT unavailable'})`;
+      const turnPromise = page.waitForResponse(
+        (r) => r.url().includes('/api/assistant/turn') && r.status() === 200,
+        { timeout: 35000 }
+      );
+      await chatInput.fill('Today I visited three homes. First Sunita in Kalyanpur is 7 months pregnant. Second Meena. Third Radha has a 10 day old newborn in Rampur.');
+      await sendBtn.click();
+      await turnPromise;
+    }
     await page.waitForFunction(() => /Captured in Session \([1-9]\d*\)/.test(document.body.innerText), { timeout: 10000 });
 
     if (extras.has('integrity')) {
@@ -136,10 +154,6 @@ async function main() {
       assert(/Mentioned|Saved|Needs detail/i.test(speakText), 'Integrity counter missing on Speak screen');
       result.checks.integrityCounter = 'PASS';
     }
-
-    const chatInput = page.getByPlaceholder('Or type what happened in your visit...');
-    const sendBtn = page.getByRole('button', { name: 'Send and process' });
-
     // Verbal correction (Sunita -> Savita)
     const c1 = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
     await chatInput.fill('Correction, her name is Savita, not Sunita');
@@ -171,6 +185,20 @@ async function main() {
       assert(Array.isArray(sJson.searchResults) && sJson.searchResults.some((x) => /Savita/i.test(x.name)), 'Voice search missed Savita');
       await page.getByTestId('voice-search-card').waitFor({ state: 'visible', timeout: 5000 });
       result.checks.voiceSearch = 'PASS';
+    }
+
+    if (extras.has('langswitch')) {
+      const cKn = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill('Kannada mein bolo');
+      await sendBtn.click();
+      const knJson = await (await cKn).json();
+      assert(knJson.clientCommand?.type === 'switch_language' && knJson.clientCommand?.language === 'kn', 'Spoken switch to Kannada failed');
+      // Switch back to English so downstream labels remain consistent
+      const cEn = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill('English mein bolo');
+      await sendBtn.click();
+      await cEn;
+      result.checks.spokenLangSwitch = 'PASS';
     }
 
     if (extras.has('commands')) {
@@ -225,7 +253,9 @@ async function main() {
     }
 
     if (extras.has('history')) {
+      const histResPromise = page.waitForResponse((r) => r.url().includes('/history') && r.status() === 200, { timeout: 10000 });
       await page.locator('[data-testid="record-history-btn"]').first().click();
+      await histResPromise;
       await page.getByTestId('record-history-drawer').waitFor({ state: 'visible', timeout: 5000 });
       const histText = await page.getByTestId('record-history-drawer').innerText();
       assert(/RECORD_CAPTURED/i.test(histText), 'Append-only record history missing RECORD_CAPTURED');

@@ -51,7 +51,9 @@ export interface AssistantTurnOutput {
   summary: ReturnType<typeof generateDayCloseSummary>;
   dueList?: DueListItem[];
   searchResults?: VoiceSearchResultItem[];
-  clientCommand?: { type: 'slower'; speechRate: number };
+  clientCommand?:
+    | { type: 'slower'; speechRate: number }
+    | { type: 'switch_language'; language: SupportedLanguage };
   providerUsed: 'llm' | 'deterministic';
   extractorUsed: 'llm' | 'rules-fallback' | 'rules';
   providerDetail?: string;
@@ -93,6 +95,41 @@ function detectSlowerIntent(text: string): boolean {
   return /^\s*(slower|speak slower|slow down|thoda dheere|dheere bolo|aaram se bolo|धीरे बोलो|धीरे|आराम से बोलो)\b/i.test(text) ||
     /\b(speak\s+more\s+slowly|please\s+slow\s+down|thoda\s+dheere\s+bolo)\b/i.test(text);
 }
+
+function detectSpokenLanguageSwitchCommand(
+  text: string
+): { supported: true; language: SupportedLanguage } | { supported: false; requestedName: string } | null {
+  const clean = text.trim();
+  const checks: Array<{ lang: SupportedLanguage; re: RegExp }> = [
+    { lang: 'kn', re: /\b(kannada\s+mein\s+bolo|kannada\s+me\s+bolo|speak\s+(?:in\s+)?kannada|switch\s+to\s+kannada)\b|(ಕನ್ನಡದಲ್ಲಿ\s*ಮಾತಾಡಿ|ಕನ್ನಡ\s*ಹೇಳಿ)/i },
+    { lang: 'ta', re: /\b(tamil\s+mein\s+bolo|tamil\s+me\s+bolo|speak\s+(?:in\s+)?tamil|switch\s+to\s+tamil)\b|(தமிழில்\s*பேசுங்கள்)/i },
+    { lang: 'te', re: /\b(telugu\s+mein\s+bolo|telugu\s+me\s+bolo|speak\s+(?:in\s+)?telugu|switch\s+to\s+telugu)\b|(తెలుగులో\s*మాట్లాడండి)/i },
+    { lang: 'ml', re: /\b(malayalam\s+mein\s+bolo|malayalam\s+me\s+bolo|speak\s+(?:in\s+)?malayalam|switch\s+to\s+malayalam)\b|(മലയാളത്തിൽ\s*സംസാരിക്കൂ)/i },
+    { lang: 'hinglish', re: /\b(hinglish\s+mein\s+bolo|hinglish\s+me\s+bolo|speak\s+(?:in\s+)?hinglish|switch\s+to\s+hinglish)\b/i },
+    { lang: 'hi', re: /\b(hindi\s+mein\s+bolo|hindi\s+me\s+bolo|speak\s+(?:in\s+)?hindi|switch\s+to\s+hindi)\b|(हिंदी\s*में\s*बोलो|हिन्दी\s*में\s*बोलो)/i },
+    { lang: 'en', re: /\b(english\s+mein\s+bolo|english\s+me\s+bolo|speak\s+(?:in\s+)?english|switch\s+to\s+english)\b/i }
+  ];
+  for (const c of checks) {
+    if (c.re.test(clean)) return { supported: true, language: c.lang };
+  }
+  const unsupported =
+    clean.match(/^([A-Za-z]+)\s+(?:mein|me)\s+bolo[!.]*$/i) ||
+    clean.match(/^(?:speak\s+in|switch\s+to)\s+([A-Za-z]+)[!.]*$/i);
+  if (unsupported && unsupported[1]) {
+    return { supported: false, requestedName: unsupported[1] };
+  }
+  return null;
+}
+
+const LANGUAGE_SWITCH_CONFIRMATIONS: Record<SupportedLanguage, string> = {
+  hi: 'ठीक है, अब मैं हिन्दी में बात करूँगी। कृपया आगे बताइए।',
+  hinglish: 'Theek hai, ab main Hinglish mein baat karungi. Aage bataiye.',
+  kn: 'ಸರಿ, ಈಗ ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತೇನೆ. ದಯವಿಟ್ಟು ಮುಂದೆ ಹೇಳಿ.',
+  ta: 'சரி, இப்போது நான் தமிழில் பேசுகிறேன். தயவுசெய்து தொடருங்கள்.',
+  te: 'సరే, ఇప్పుడు నేను తెలుగులో మాట్లాడతాను. దయచేసి చెప్పండి.',
+  ml: 'ശരി, ഇനി ഞാൻ മലയാളത്തിൽ സംസാരിക്കാം. ദയവായി പറയൂ.',
+  en: 'Okay, switching to English now. Please continue.'
+};
 
 function detectUndoIntent(text: string): boolean {
   return /^\s*(undo|undo that|revert|revert that|pichhla hatao|waapas karo|wapas karo|अंडू|वापस करो|पिछला हटाओ)\b/i.test(text);
@@ -398,6 +435,7 @@ export async function processAssistantTurn(
   const isConfirmingYes = session?.conversationState === 'CONFIRMING' && !isConfirmingUndo && detectYesIntent(cleanMsg);
   const isRepeat = detectRepeatIntent(cleanMsg);
   const isSlower = detectSlowerIntent(cleanMsg);
+  const langSwitchCmd = detectSpokenLanguageSwitchCommand(cleanMsg);
   const isUndoRequest = detectUndoIntent(cleanMsg);
   const skipOrLater = detectSkipOrLaterIntent(cleanMsg);
   const isDueListRequest = detectDueListIntent(cleanMsg);
@@ -437,6 +475,63 @@ export async function processAssistantTurn(
       records: existingRecords,
       reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
       summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, input.language),
+      providerUsed: 'deterministic',
+      extractorUsed: session?.extractorUsed || 'rules'
+    };
+  }
+
+  if (langSwitchCmd) {
+    if (!langSwitchCmd.supported) {
+      const msg = `${langSwitchCmd.requestedName} is not supported yet. Supported languages are Hindi, Kannada, Tamil, Telugu, Malayalam, English, and Hinglish.`;
+      return {
+        sessionId,
+        conversationState: session?.conversationState || 'LISTENING',
+        shouldContinueListening: true,
+        shouldOpenReview: false,
+        currentQuestion: session?.currentQuestion,
+        reply: {
+          id: `msg_${Date.now()}`,
+          role: 'assistant',
+          text: msg,
+          language: input.language,
+          timestamp: new Date().toISOString()
+        },
+        records: existingRecords,
+        reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
+        summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, input.language),
+        providerUsed: 'deterministic',
+        extractorUsed: session?.extractorUsed || 'rules'
+      };
+    }
+
+    const nextLang = langSwitchCmd.language;
+    const replyText = LANGUAGE_SWITCH_CONFIRMATIONS[nextLang] || LANGUAGE_SWITCH_CONFIRMATIONS.en;
+    if (session) {
+      session.language = nextLang;
+      session.history = [
+        ...(session.history || []),
+        { role: 'user', text: cleanMsg, timestamp: new Date().toISOString() },
+        { role: 'assistant', text: replyText, timestamp: new Date().toISOString() }
+      ];
+      await store.saveSession(session);
+    }
+    return {
+      sessionId,
+      conversationState: session?.conversationState || 'LISTENING',
+      shouldContinueListening: true,
+      shouldOpenReview: false,
+      currentQuestion: session?.currentQuestion,
+      clientCommand: { type: 'switch_language', language: nextLang },
+      reply: {
+        id: `msg_${Date.now()}`,
+        role: 'assistant',
+        text: replyText,
+        language: nextLang,
+        timestamp: new Date().toISOString()
+      },
+      records: existingRecords,
+      reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
+      summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, nextLang),
       providerUsed: 'deterministic',
       extractorUsed: session?.extractorUsed || 'rules'
     };
