@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Language, translations } from '../i18n';
+import { OdometerNumber } from '../components/OdometerNumber';
 import { VoiceOrb, VoiceOrbState } from '../components/VoiceOrb';
 import {
   createSession,
@@ -1196,16 +1197,20 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, textAlign: 'center' }}>
               <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>{liveReconciliation ? (liveReconciliation.visitsMentioned ?? liveReconciliation.recordsFound) : liveRecords.length}</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>
+                  <OdometerNumber value={liveReconciliation ? (liveReconciliation.visitsMentioned ?? liveReconciliation.recordsFound) : liveRecords.length} />
+                </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Mentioned</div>
               </div>
               <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#16a34a' }}>{liveReconciliation ? liveReconciliation.recordsFound : liveRecords.length}</div>
+                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#16a34a' }}>
+                  <OdometerNumber value={liveReconciliation ? liveReconciliation.recordsFound : liveRecords.length} />
+                </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Saved</div>
               </div>
               <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: (liveReconciliation?.recordsIncomplete || 0) > 0 ? '#d97706' : 'var(--text-primary)' }}>
-                  {liveReconciliation ? liveReconciliation.recordsIncomplete : liveRecords.filter((r) => r.status !== 'confirmed').length}
+                  <OdometerNumber value={liveReconciliation ? liveReconciliation.recordsIncomplete : liveRecords.filter((r) => r.status !== 'confirmed').length} />
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Needs detail</div>
               </div>

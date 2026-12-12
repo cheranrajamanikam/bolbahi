@@ -481,6 +481,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         strokeDasharray={`${2 * Math.PI * 40}`}
                         strokeDashoffset={`${2 * Math.PI * 40 * (1 - progressPct / 100)}`}
                         transform="rotate(-90 48 48)"
+                        style={{ transition: 'stroke-dashoffset 520ms cubic-bezier(0.22, 1, 0.36, 1)' }}
                       />
                     </svg>
                     {/* Percentage text – absolutely centered over the ring */}
@@ -489,7 +490,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       display: 'grid', placeItems: 'center',
                       color: '#FFF', fontSize: '1.05rem', fontWeight: 800, lineHeight: 1
                     }}>
-                      {progressPct}%
+                      <OdometerNumber value={progressPct} suffix="%" />
                     </div>
                   </div>
                   <span style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.7)', textAlign: 'center' }}>confirmed</span>
@@ -867,10 +868,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Today's Counts</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {hisaab.visitsMentioned !== undefined && (
-                  <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.visitsMentioned}</strong> <span style={{ color: 'var(--text-muted)' }}>visits mentioned</span></div>
+                  <div><strong style={{ fontSize: '1.2rem' }}><OdometerNumber value={hisaab.visitsMentioned} /></strong> <span style={{ color: 'var(--text-muted)' }}>visits mentioned</span></div>
                 )}
-                <div><strong style={{ fontSize: '1.2rem' }}>{hisaab.totalVisitEntries}</strong> <span style={{ color: 'var(--text-muted)' }}>saved entries ({hisaab.uniqueBeneficiariesCount} named)</span></div>
-                <div><strong style={{ fontSize: '1.05rem', color: '#22c55e' }}>{hisaab.confirmedCount}</strong> <span style={{ color: 'var(--text-muted)' }}>confirmed</span> · <strong style={{ color: '#6366f1' }}>{hisaab.awaitingReviewCount}</strong> <span style={{ color: 'var(--text-muted)' }}>pending review</span></div>
+                <div><strong style={{ fontSize: '1.2rem' }}><OdometerNumber value={hisaab.totalVisitEntries} /></strong> <span style={{ color: 'var(--text-muted)' }}>saved entries (<OdometerNumber value={hisaab.uniqueBeneficiariesCount} /> named)</span></div>
+                <div><strong style={{ fontSize: '1.05rem', color: '#22c55e' }}><OdometerNumber value={hisaab.confirmedCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>confirmed</span> · <strong style={{ color: '#6366f1' }}><OdometerNumber value={hisaab.awaitingReviewCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>pending review</span></div>
                 {hisaab.unnamedEntriesCount > 0 && (
                   <div style={{ color: '#f59e0b', fontWeight: 600 }}>{hisaab.unnamedEntriesCount} missing name</div>
                 )}
@@ -891,9 +892,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Needs Attention</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <div><strong style={{ color: '#f59e0b' }}>{hisaab.incompleteCount}</strong> <span style={{ color: 'var(--text-muted)' }}>incomplete records</span></div>
-                <div><strong style={{ color: '#E2573F' }}>{hisaab.openDangerFlags.length}</strong> <span style={{ color: 'var(--text-muted)' }}>open danger alerts</span></div>
-                <div><strong style={{ color: '#6366f1' }}>{hisaab.pendingFollowUps.length}</strong> <span style={{ color: 'var(--text-muted)' }}>pending follow-ups</span></div>
+                <div><strong style={{ color: '#f59e0b' }}><OdometerNumber value={hisaab.incompleteCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>incomplete records</span></div>
+                <div><strong style={{ color: '#E2573F' }}><OdometerNumber value={hisaab.openDangerFlags.length} /></strong> <span style={{ color: 'var(--text-muted)' }}>open danger alerts</span></div>
+                <div><strong style={{ color: '#6366f1' }}><OdometerNumber value={hisaab.pendingFollowUps.length} /></strong> <span style={{ color: 'var(--text-muted)' }}>pending follow-ups</span></div>
               </div>
             </TiltCard>
 
