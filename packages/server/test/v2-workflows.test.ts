@@ -373,4 +373,35 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(hisaabRes.body.beneficiarySummaries.length).toBeGreaterThanOrEqual(2);
     expect(hisaabRes.body.deterministicDailySummary).toContain('Aaj ka hisaab');
   });
+
+  it('15. Integrity counter speaks Mentioned/Saved/Needs-detail & flags mismatch without duplicate saves (Feature 2)', async () => {
+    const res = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'aaj teen ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine ki garbhwati hai kalyanpur gaon mein. phir doosra visit meena ke ghar tha. teesra ghar kavita ke yahan gaye jiska bachha 2 saal ka hai rampur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.reconciliation.recordsFound).toBe(3);
+    expect(res.body.reconciliation.recordsIncomplete).toBeGreaterThanOrEqual(1);
+    expect(res.body.reply.text).toMatch(/3/);
+
+    // Mismatch case: 4 visits mentioned, only 2 extracted
+    const mismatchRes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'aaj 4 ghar gaye. pehla ghar sunita ke yahan gaye jo 7 mahine ki garbhwati hai kalyanpur gaon mein. teesra ghar radha ke ghar tha jiska navjaat shishu 10 din ka hai rampur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(mismatchRes.status).toBe(200);
+    expect(mismatchRes.body.reconciliation.visitsMentioned).toBe(4);
+    expect(mismatchRes.body.reconciliation.recordsFound).toBe(2);
+    expect(mismatchRes.body.reconciliation.matches).toBe(false);
+    expect(mismatchRes.body.shouldContinueListening).toBe(true);
+    expect(mismatchRes.body.currentQuestion).toContain('4 visits');
+  });
 });

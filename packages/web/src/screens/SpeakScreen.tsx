@@ -118,6 +118,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
   const [handsFreeLoop, setHandsFreeLoop] = useState(true);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [liveRecords, setLiveRecords] = useState<BeneficiaryRecord[]>([]);
+  const [liveReconciliation, setLiveReconciliation] = useState<Reconciliation | null>(null);
   const [typedText, setTypedText] = useState('');
   const [showFullDebrief, setShowFullDebrief] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -501,6 +502,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
       setActiveSessionId(res.sessionId);
       setMessages((prev) => [...prev, res.reply]);
       setLiveRecords(res.records);
+      setLiveReconciliation(res.reconciliation);
       setExtractorBadge(
         res.extractorUsed === 'llm'
           ? `AI Extracted (${res.providerDetail || 'LLM'})`
@@ -1030,6 +1032,53 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
               </div>
             </div>
           )}
+          {/* Integrity Counter Strip (Feature 2: Mentioned / Saved / Needs detail from DB/extraction) */}
+          <div className="glass-panel" data-testid="speak-integrity-counter" style={{ padding: '14px 16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-muted)' }}>
+                Fieldwork Integrity
+              </span>
+              {liveReconciliation && (
+                <button
+                  type="button"
+                  aria-label="Speak integrity count"
+                  className="btn-ghost"
+                  style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.75rem' }}
+                  onClick={() => {
+                    unlockBrowserAudio();
+                    const m = liveReconciliation.visitsMentioned ?? liveReconciliation.recordsFound;
+                    const s = liveReconciliation.recordsFound;
+                    const n = liveReconciliation.recordsIncomplete;
+                    speakText(`I heard ${m} ${m === 1 ? 'visit' : 'visits'} and saved ${s}${n > 0 ? `; ${n} ${n === 1 ? 'needs' : 'need'} a detail` : ''}.`);
+                  }}
+                >
+                  <Volume2 size={13} /> Speak Count
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, textAlign: 'center' }}>
+              <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>{liveReconciliation ? (liveReconciliation.visitsMentioned ?? liveReconciliation.recordsFound) : liveRecords.length}</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Mentioned</div>
+              </div>
+              <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#16a34a' }}>{liveReconciliation ? liveReconciliation.recordsFound : liveRecords.length}</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Saved</div>
+              </div>
+              <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: (liveReconciliation?.recordsIncomplete || 0) > 0 ? '#d97706' : 'var(--text-primary)' }}>
+                  {liveReconciliation ? liveReconciliation.recordsIncomplete : liveRecords.filter((r) => r.status !== 'confirmed').length}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Needs detail</div>
+              </div>
+            </div>
+            {liveReconciliation && liveReconciliation.visitsMentioned !== undefined && liveReconciliation.visitsMentioned !== liveReconciliation.recordsFound && (
+              <div className="badge badge-warning" style={{ width: '100%', marginTop: 8, justifyContent: 'center' }}>
+                Mismatch: {liveReconciliation.visitsMentioned} mentioned vs {liveReconciliation.recordsFound} saved
+              </div>
+            )}
+          </div>
+
           <div className="glass-panel" style={{ padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>

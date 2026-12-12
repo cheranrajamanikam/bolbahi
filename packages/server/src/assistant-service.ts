@@ -128,40 +128,73 @@ function buildMultilingualHisaabSpeech(params: {
   }
 }
 
+function buildIntegrityCountLine(
+  language: SupportedLanguage,
+  mentioned: number,
+  saved: number,
+  needsDetail: number
+): string {
+  const gapPartEn = needsDetail > 0 ? `; ${needsDetail} ${needsDetail === 1 ? 'needs' : 'need'} a detail` : '';
+  const mismatchEn = mentioned > saved ? ` (${mentioned - saved} visit not yet captured)` : '';
+  switch (language) {
+    case 'hi':
+      return `मैंने ${mentioned} भेंट सुनी और ${saved} सहेजी${needsDetail > 0 ? `; ${needsDetail} में जानकारी बाकी है` : ''}।`;
+    case 'hinglish':
+      return `Maine ${mentioned} visits sune aur ${saved} save kiye${needsDetail > 0 ? `; ${needsDetail} mein jaankari baaki hai` : ''}.`;
+    case 'kn':
+      return `ನಾನು ${mentioned} ಭೇಟಿಗಳನ್ನು ಕೇಳಿದೆ ಮತ್ತು ${saved} ಉಳಿಸಿದೆ${needsDetail > 0 ? `; ${needsDetail} ವಿವರ ಬಾಕಿ ಇದೆ` : ''}.`;
+    case 'ta':
+      return `நான் ${mentioned} வருகைகளைக் கேட்டு ${saved} சேமித்தேன்${needsDetail > 0 ? `; ${needsDetail} விவரம் தேவை` : ''}.`;
+    case 'te':
+      return `నేను ${mentioned} సందర్శనలు విని ${saved} సేవ్ చేశాను${needsDetail > 0 ? `; ${needsDetail} వివరాలు కావాలి` : ''}.`;
+    case 'ml':
+      return `ഞാൻ ${mentioned} സന്ദർശനങ്ങൾ കേട്ടു, ${saved} സേവ് ചെയ്തു${needsDetail > 0 ? `; ${needsDetail} എണ്ണത്തിൽ വിവരം ബാക്കിയുണ്ട്` : ''}.`;
+    default:
+      return `I heard ${mentioned} ${mentioned === 1 ? 'visit' : 'visits'} and saved ${saved}${gapPartEn}${mismatchEn}.`;
+  }
+}
+
 function buildMultilingualReplyFallback(params: {
   language: SupportedLanguage;
   state: ConversationState;
   readbackParts: string[];
   currentQuestion?: string;
+  mentioned?: number;
+  saved?: number;
+  needsDetail?: number;
 }): string {
   const { language, state, readbackParts, currentQuestion } = params;
   const summary = readbackParts.join(', ');
+  const countPrefix =
+    params.saved && params.saved > 0
+      ? `${buildIntegrityCountLine(language, params.mentioned ?? params.saved, params.saved, params.needsDetail ?? 0)} `
+      : '';
   if (state === 'COMPLETED' || state === 'CONFIRMING') {
     switch (language) {
       case 'hi':
-        return `${summary} — सुरक्षित कर लिया गया है। अब आप समीक्षा स्क्रीन में देखकर कन्फर्म कर सकती हैं।`;
+        return `${countPrefix}${summary} — सुरक्षित कर लिया गया है। अब आप समीक्षा स्क्रीन में देखकर कन्फर्म कर सकती हैं।`;
       case 'hinglish':
-        return `${summary} — save ho gaya hai. Ab aap Review mein dekh kar confirm kar sakti hain.`;
+        return `${countPrefix}${summary} — save ho gaya hai. Ab aap Review mein dekh kar confirm kar sakti hain.`;
       case 'kn':
-        return `${summary} — ಉಳಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಪರಿಶೀಲನೆ ಪರದೆಯಲ್ಲಿ ದೃಢೀಕರಿಸಿ.`;
+        return `${countPrefix}${summary} — ಉಳಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಪರಿಶೀಲನೆ ಪರದೆಯಲ್ಲಿ ದೃಢೀಕರಿಸಿ.`;
       case 'ta':
-        return `${summary} — சேமிக்கப்பட்டது. இப்போது சரிபார்ப்பு திரையில் உறுதிப்படுத்தலாம்.`;
+        return `${countPrefix}${summary} — சேமிக்கப்பட்டது. இப்போது சரிபார்ப்பு திரையில் உறுதிப்படுத்தலாம்.`;
       case 'te':
-        return `${summary} — సేవ్ చేయబడింది. ఇప్పుడు రివ్యూ స్క్రీన్‌లో నిర్ధారించవచ్చు.`;
+        return `${countPrefix}${summary} — సేవ్ చేయబడింది. ఇప్పుడు రివ్యూ స్క్రీన్‌లో నిర్ధారించవచ్చు.`;
       case 'ml':
-        return `${summary} — സേവ് ചെയ്തു. ഇനി റിവ്യൂ സ്ക്രീനിൽ സ്ഥിരീകരിക്കാം.`;
+        return `${countPrefix}${summary} — സേവ് ചെയ്തു. ഇനി റിവ്യൂ സ്ക്രീനിൽ സ്ഥിരീകരിക്കാം.`;
       default:
-        return `${summary} — saved. Opening Review so you can verify and confirm.`;
+        return `${countPrefix}${summary} — saved. Opening Review so you can verify and confirm.`;
     }
   }
   if (currentQuestion && readbackParts.length > 0) {
     switch (language) {
       case 'hi':
-        return `${summary} — ड्राफ्ट सुरक्षित है। एक बात बताइए: ${currentQuestion}`;
+        return `${countPrefix}${summary} — ड्राफ्ट सुरक्षित है। एक बात बताइए: ${currentQuestion}`;
       case 'hinglish':
-        return `${summary} — draft save ho gaya hai. Ek baat aur: ${currentQuestion}`;
+        return `${countPrefix}${summary} — draft save ho gaya hai. Ek baat aur: ${currentQuestion}`;
       default:
-        return `${summary} — draft saved. One detail to clarify: ${currentQuestion}`;
+        return `${countPrefix}${summary} — draft saved. One detail to clarify: ${currentQuestion}`;
     }
   }
   return currentQuestion || 'I have noted your update. Please tell me the beneficiary name and visit details.';
@@ -551,6 +584,12 @@ export async function processAssistantTurn(
     askedQuestions.push(currentQuestion);
     shouldContinueListening = true;
     shouldOpenReview = false;
+  } else if ((reconciliation.visitsMentioned || 0) > reconciliation.recordsFound && !askedQuestions.some((q) => q.includes('remaining visit'))) {
+    conversationState = 'GENERATING_FOLLOWUP';
+    currentQuestion = `You mentioned ${reconciliation.visitsMentioned} visits, and ${reconciliation.recordsFound} are saved. Who was the remaining visit for?`;
+    askedQuestions.push(currentQuestion);
+    shouldContinueListening = true;
+    shouldOpenReview = false;
   } else if (combinedRecords.length > 0) {
     conversationState = 'CONFIRMING';
     shouldOpenReview = true;
@@ -581,8 +620,10 @@ STRICT RULES:
 5. If state is GENERATING_FOLLOWUP: acknowledge the saved visits briefly (e.g. "I've captured 2 visits. Sunita's details are saved.") and ask ONE short clarifying question for NEXT_MISSING_DETAIL.
 ${detectedLanguageSwitch ? `6. Note gently that you detected ${detectedLanguageSwitch} speech while keeping ${input.language}.` : ''}`;
 
+      const mentionedNum = reconciliation.visitsMentioned ?? reconciliation.recordsFound;
       const recentHistory = history.slice(-6).map((h) => `${h.role}: ${h.text}`).join('\n');
       const contextPrompt = `STATE: ${conversationState}
+INTEGRITY_COUNTS: Mentioned=${mentionedNum}, Saved=${reconciliation.recordsFound}, NeedsDetail=${reconciliation.recordsIncomplete}
 CONVERSATION_HISTORY:
 ${recentHistory}
 SAVED_SUMMARY: ${readbackText || 'General note'}
@@ -599,6 +640,11 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
         temperature: 0.2
       });
       replyText = completion.content;
+      // Ensure explicit integrity counts are stated aloud when records were saved
+      if (reconciliation.recordsFound > 0 && !String(replyText).includes(String(reconciliation.recordsFound))) {
+        const prefix = buildIntegrityCountLine(input.language, mentionedNum, reconciliation.recordsFound, reconciliation.recordsIncomplete);
+        replyText = `${prefix} ${replyText}`;
+      }
       providerUsed = 'llm';
     } catch {
       // Deterministic fallback below
@@ -610,7 +656,10 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
       language: input.language,
       state: conversationState,
       readbackParts,
-      currentQuestion
+      currentQuestion,
+      mentioned: reconciliation.visitsMentioned ?? reconciliation.recordsFound,
+      saved: reconciliation.recordsFound,
+      needsDetail: reconciliation.recordsIncomplete
     });
     if (detectedLanguageSwitch) {
       replyText = `[Detected ${detectedLanguageSwitch}] ${replyText}`;
