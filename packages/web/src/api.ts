@@ -302,6 +302,7 @@ export async function sendAssistantTurn(params: {
   reconciliation: Reconciliation;
   summary: DayCloseSummary;
   dueList?: DueListItem[];
+  clientCommand?: { type: 'slower'; speechRate: number };
   providerUsed: 'llm' | 'deterministic';
   extractorUsed?: 'llm' | 'rules-fallback' | 'rules';
   providerDetail?: string;

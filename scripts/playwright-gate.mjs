@@ -163,6 +163,31 @@ async function main() {
       result.checks.voiceDueList = 'PASS';
     }
 
+    if (extras.has('commands')) {
+      const cSlow = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill('slower');
+      await sendBtn.click();
+      const slowRes = await (await cSlow).json();
+      assert(slowRes.clientCommand?.type === 'slower' && slowRes.clientCommand?.speechRate < 1, 'Expected slower command rate reduction');
+
+      const cRep = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill('repeat');
+      await sendBtn.click();
+      await cRep;
+
+      const cUndo = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill('undo');
+      await sendBtn.click();
+      const undoBody = await (await cUndo).json();
+      assert(/Confirm undo/i.test(undoBody.reply?.text || ''), 'Expected undo to ask for confirmation first');
+
+      const cNo = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill('no');
+      await sendBtn.click();
+      await cNo;
+      result.checks.spokenCommands = 'PASS';
+    }
+
     // Complete missing clarification for Meena
     const c3 = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
     await chatInput.fill('Meena is a 2 year old child in Ramnagar');

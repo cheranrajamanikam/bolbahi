@@ -488,4 +488,70 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(dueTurn.body.reply.text).toContain('Sunita');
     expect(dueTurn.body.records.length).toBe(1);
   });
+
+  it('18. Spoken commands "slower", "repeat", and two-step "undo" protect confirmed records (Feature 7)', async () => {
+    const startRes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'Sunita ke ghar gaye 7 mahine garbhwati hai kalyanpur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(startRes.status).toBe(200);
+    const sid = startRes.body.sessionId;
+    const recId = startRes.body.records[0].id;
+
+    // 1. Slower command returns clientCommand and never adds duplicate records
+    const slowRes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'slower', language: 'hinglish', consentGiven: true });
+    expect(slowRes.status).toBe(200);
+    expect(slowRes.body.clientCommand?.type).toBe('slower');
+    expect(slowRes.body.clientCommand?.speechRate).toBeLessThan(1);
+    expect(slowRes.body.records.length).toBe(1);
+
+    // 2. Repeat replays previous assistant turn
+    const repeatRes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'repeat', language: 'hinglish', consentGiven: true });
+    expect(repeatRes.status).toBe(200);
+    expect(repeatRes.body.reply.text).toBe(startRes.body.reply.text);
+
+    // 3. Apply voice correction -> "undo" asks first -> "yes" reverts
+    await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'Correction, her name is Savita, not Sunita', language: 'hinglish', consentGiven: true });
+
+    const undoAsk = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'undo', language: 'hinglish', consentGiven: true });
+    expect(undoAsk.status).toBe(200);
+    expect(undoAsk.body.reply.text).toMatch(/Confirm undo/i);
+    // Still Savita before worker confirms yes
+    expect(undoAsk.body.records[0].fields.name.value).toBe('Savita');
+
+    const undoYes = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'yes', language: 'hinglish', consentGiven: true });
+    expect(undoYes.status).toBe(200);
+    expect(undoYes.body.records[0].fields.name.value).toBe('Sunita');
+
+    // 4. Confirmed record is protected against "undo"
+    await request(app)
+      .post(`/api/records/${recId}/confirm`)
+      .set('x-bolbahi-access-code', accessCode);
+    const undoConfirmed = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ sessionId: sid, message: 'undo', language: 'hinglish', consentGiven: true });
+    expect(undoConfirmed.status).toBe(200);
+    expect(undoConfirmed.body.reply.text).toMatch(/confirmed records are protected/i);
+    expect(undoConfirmed.body.records[0].status).toBe('confirmed');
+  });
 });

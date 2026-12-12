@@ -30,6 +30,7 @@ export interface IDataStore {
   getRecord(id: string): Promise<BeneficiaryRecord | null>;
   getRecordsBySession(sessionId: string): Promise<BeneficiaryRecord[]>;
   listAllRecords(workerId?: string): Promise<BeneficiaryRecord[]>;
+  deleteRecord?(id: string): Promise<boolean>;
   deleteRecordsBySession(sessionId: string): Promise<void>;
 
   // Memory
@@ -225,6 +226,18 @@ export class JsonFileDataStore implements IDataStore {
     return list.filter((r) => (r.workerId || 'default') === workerId);
   }
 
+  public async deleteRecord(id: string): Promise<boolean> {
+    return this.withWriteLock(async () => {
+      const list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
+      const next = list.filter((r) => r.id !== id);
+      if (next.length === list.length) return false;
+      this.writeJson(this.recordsFile, next);
+      const followups = this.readJson<FollowUpItem[]>(this.followupsFile).filter((f) => f.recordId !== id);
+      this.writeJson(this.followupsFile, followups);
+      return true;
+    });
+  }
+
   public async deleteRecordsBySession(sessionId: string): Promise<void> {
     let list = this.readJson<BeneficiaryRecord[]>(this.recordsFile);
     list = list.filter((r) => r.sessionId !== sessionId);
@@ -383,6 +396,7 @@ export class UnavailableDataStore implements IDataStore {
   public async getRecord(): Promise<BeneficiaryRecord | null> { this.fail(); }
   public async getRecordsBySession(): Promise<BeneficiaryRecord[]> { this.fail(); }
   public async listAllRecords(): Promise<BeneficiaryRecord[]> { this.fail(); }
+  public async deleteRecord(): Promise<boolean> { this.fail(); }
   public async deleteRecordsBySession(): Promise<void> { this.fail(); }
   public async saveMemoryItem(): Promise<void> { this.fail(); }
   public async listMemoryItems(): Promise<MemoryItemWithVector[]> { this.fail(); }

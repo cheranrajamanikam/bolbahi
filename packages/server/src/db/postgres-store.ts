@@ -186,6 +186,12 @@ export class PostgresDataStore implements IDataStore {
     return res.rows.map((r: any) => this.mapRecord(r));
   }
 
+  public async deleteRecord(id: string): Promise<boolean> {
+    await this.pool.query('DELETE FROM followups WHERE record_id = $1', [id]);
+    const res = await this.pool.query('DELETE FROM records WHERE id = $1', [id]);
+    return (res.rowCount || 0) > 0;
+  }
+
   public async deleteRecordsBySession(sessionId: string): Promise<void> {
     await this.pool.query('DELETE FROM records WHERE session_id = $1', [sessionId]);
   }

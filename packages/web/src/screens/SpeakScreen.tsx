@@ -241,7 +241,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     }
   };
 
-  const speakText = async (text: string): Promise<boolean> => {
+  const speakText = async (text: string, paceOverride?: number): Promise<boolean> => {
     if (isMuted || !text.trim()) return false;
     pauseMicDuringPlayback();
     isSpeakingRef.current = true;
@@ -249,7 +249,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
     try {
       return await speakSentenceQueue(text, {
         languageCode: getBcp47(selectedLanguage),
-        pace: speechRate,
+        pace: paceOverride ?? speechRate,
         muted: isMuted,
         onNotice: (notice) => setTtsNotice(notice),
         onPlayingChange: (speaking) => {
@@ -518,7 +518,11 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
 
       setStage('checking');
       setConversationState('SPEAKING');
-      await speakText(res.reply.text);
+      const nextRate = res.clientCommand?.type === 'slower' ? res.clientCommand.speechRate : undefined;
+      if (nextRate !== undefined) {
+        setSpeechRate(nextRate);
+      }
+      await speakText(res.reply.text, nextRate);
 
       if (res.shouldOpenReview && res.records.length > 0) {
         setStage('ready');

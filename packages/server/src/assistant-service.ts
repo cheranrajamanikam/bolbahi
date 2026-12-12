@@ -20,7 +20,8 @@ import {
   extractCorrectionNames,
   formatFriendlyIssue,
   generateDayCloseSummary,
-  reconcileSession
+  reconcileSession,
+  undoLastCorrection
 } from '@bolbahi/core';
 import { IDataStore } from './storage.js';
 import { LLMService } from './llm-service.js';
@@ -48,6 +49,7 @@ export interface AssistantTurnOutput {
   reconciliation: ReturnType<typeof reconcileSession>;
   summary: ReturnType<typeof generateDayCloseSummary>;
   dueList?: DueListItem[];
+  clientCommand?: { type: 'slower'; speechRate: number };
   providerUsed: 'llm' | 'deterministic';
   extractorUsed: 'llm' | 'rules-fallback' | 'rules';
   providerDetail?: string;
@@ -77,8 +79,21 @@ function detectYesIntent(text: string): boolean {
   return /^(yes|haan|ha|ji|ok|okay|theek|thik|confirm|sure|हाँ|जी|ठीक|कन्फर्म)\b/i.test(text.trim());
 }
 
+function detectNoIntent(text: string): boolean {
+  return /^(no|nahi|nah|cancel|mat|keep|mat karo|नहीं|मत|रखो)\b/i.test(text.trim());
+}
+
 function detectRepeatIntent(text: string): boolean {
   return /^\s*(repeat|say again|pardon|repeat that|phir se|dobara|phir batao|दोहराओ|फिर से|फिर बताओ)\b/i.test(text);
+}
+
+function detectSlowerIntent(text: string): boolean {
+  return /^\s*(slower|speak slower|slow down|thoda dheere|dheere bolo|aaram se bolo|धीरे बोलो|धीरे|आराम से बोलो)\b/i.test(text) ||
+    /\b(speak\s+more\s+slowly|please\s+slow\s+down|thoda\s+dheere\s+bolo)\b/i.test(text);
+}
+
+function detectUndoIntent(text: string): boolean {
+  return /^\s*(undo|undo that|revert|revert that|pichhla hatao|waapas karo|wapas karo|अंडू|वापस करो|पिछला हटाओ)\b/i.test(text);
 }
 
 function detectSkipOrLaterIntent(text: string): 'skip' | 'later' | null {
@@ -354,8 +369,13 @@ export async function processAssistantTurn(
     detectedScript && detectedScript !== input.language ? detectedScript : undefined;
 
   const isDone = detectDoneIntent(cleanMsg);
-  const isConfirmingYes = session?.conversationState === 'CONFIRMING' && detectYesIntent(cleanMsg);
+  const isConfirmingUndo =
+    session?.conversationState === 'CONFIRMING' &&
+    Boolean(session?.currentQuestion?.startsWith('Confirm undo:'));
+  const isConfirmingYes = session?.conversationState === 'CONFIRMING' && !isConfirmingUndo && detectYesIntent(cleanMsg);
   const isRepeat = detectRepeatIntent(cleanMsg);
+  const isSlower = detectSlowerIntent(cleanMsg);
+  const isUndoRequest = detectUndoIntent(cleanMsg);
   const skipOrLater = detectSkipOrLaterIntent(cleanMsg);
   const isDueListRequest = detectDueListIntent(cleanMsg);
   const isHisaabRequest = !isDueListRequest && detectHisaabIntent(cleanMsg);
@@ -370,19 +390,224 @@ export async function processAssistantTurn(
   let dueListItems: DueListItem[] | undefined;
   let forceStayInConversation = false;
 
-  if (isRepeat && session?.history && session.history.length > 0) {
-    const lastAsst = [...session.history].reverse().find((h) => h.role === 'assistant');
-    if (lastAsst) {
+  if (isRepeat) {
+    const lastAsst = session?.history
+      ? [...session.history].reverse().find((h) => h.role === 'assistant')
+      : undefined;
+    return {
+      sessionId,
+      conversationState: session?.conversationState || 'LISTENING',
+      shouldContinueListening: true,
+      shouldOpenReview: false,
+      currentQuestion: session?.currentQuestion,
+      reply: {
+        id: `msg_${Date.now()}`,
+        role: 'assistant',
+        text: lastAsst
+          ? lastAsst.text
+          : 'Nothing spoken yet to repeat. Please tell me about your field visits.',
+        language: input.language,
+        timestamp: new Date().toISOString()
+      },
+      records: existingRecords,
+      reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
+      summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, input.language),
+      providerUsed: 'deterministic',
+      extractorUsed: session?.extractorUsed || 'rules'
+    };
+  }
+
+  if (isSlower) {
+    const lastAsst = session?.history
+      ? [...session.history].reverse().find((h) => h.role === 'assistant')
+      : undefined;
+    const slowerIntro =
+      input.language === 'hi' || input.language === 'hinglish'
+        ? 'Theek hai, ab main thoda dheere bolungi.'
+        : 'Okay, I will speak more slowly.';
+    const slowerText = lastAsst ? `${slowerIntro} ${lastAsst.text}` : slowerIntro;
+    return {
+      sessionId,
+      conversationState: session?.conversationState || 'LISTENING',
+      shouldContinueListening: true,
+      shouldOpenReview: false,
+      currentQuestion: session?.currentQuestion,
+      clientCommand: { type: 'slower', speechRate: 0.78 },
+      reply: {
+        id: `msg_${Date.now()}`,
+        role: 'assistant',
+        text: slowerText,
+        language: input.language,
+        timestamp: new Date().toISOString()
+      },
+      records: existingRecords,
+      reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
+      summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, input.language),
+      providerUsed: 'deterministic',
+      extractorUsed: session?.extractorUsed || 'rules'
+    };
+  }
+
+  if (isUndoRequest) {
+    const unconfirmedCorrected = [...existingRecords]
+      .reverse()
+      .find((r) => r.status !== 'confirmed' && r.corrections.length > 0);
+    const unconfirmedDraft = [...existingRecords]
+      .reverse()
+      .find((r) => r.status !== 'confirmed');
+    const target = unconfirmedCorrected || unconfirmedDraft;
+
+    if (!target) {
+      const hasConfirmedOnly = existingRecords.some((r) => r.status === 'confirmed');
+      const protectText = hasConfirmedOnly
+        ? 'Officially confirmed records are protected and cannot be deleted or undone by voice.'
+        : 'There is no recent unconfirmed change in this conversation to undo.';
       return {
-        sessionId: session.id,
-        conversationState: session.conversationState || 'LISTENING',
+        sessionId,
+        conversationState: session?.conversationState || 'LISTENING',
         shouldContinueListening: true,
         shouldOpenReview: false,
-        currentQuestion: session.currentQuestion,
         reply: {
           id: `msg_${Date.now()}`,
           role: 'assistant',
-          text: lastAsst.text,
+          text: protectText,
+          language: input.language,
+          timestamp: new Date().toISOString()
+        },
+        records: existingRecords,
+        reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
+        summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, input.language),
+        providerUsed: 'deterministic',
+        extractorUsed: session?.extractorUsed || 'rules'
+      };
+    }
+
+    const targetLabel = target.fields.name?.value || 'this draft';
+    const lastCorr = target.corrections[target.corrections.length - 1];
+    const promptQuestion = lastCorr
+      ? `Confirm undo: revert the last change (${lastCorr.field}) on ${targetLabel}? Say yes to undo or no to keep it.`
+      : `Confirm undo: remove the unconfirmed draft for ${targetLabel}? Say yes to undo or no to keep it.`;
+
+    if (session) {
+      session.conversationState = 'CONFIRMING';
+      session.currentQuestion = promptQuestion;
+      session.history = [
+        ...(session.history || []),
+        { role: 'user', text: cleanMsg, timestamp: new Date().toISOString() },
+        { role: 'assistant', text: promptQuestion, timestamp: new Date().toISOString() }
+      ];
+      await store.saveSession(session);
+    }
+
+    return {
+      sessionId,
+      conversationState: 'CONFIRMING',
+      shouldContinueListening: true,
+      shouldOpenReview: false,
+      currentQuestion: promptQuestion,
+      reply: {
+        id: `msg_${Date.now()}`,
+        role: 'assistant',
+        text: promptQuestion,
+        language: input.language,
+        timestamp: new Date().toISOString()
+      },
+      records: existingRecords,
+      reconciliation: reconcileSession(existingRecords, session?.visitsMentioned),
+      summary: generateDayCloseSummary(sessionId, existingRecords, session?.visitsMentioned, undefined, input.language),
+      providerUsed: 'deterministic',
+      extractorUsed: session?.extractorUsed || 'rules'
+    };
+  }
+
+  if (isConfirmingUndo && session) {
+    if (detectYesIntent(cleanMsg)) {
+      const unconfirmedCorrected = [...existingRecords]
+        .reverse()
+        .find((r) => r.status !== 'confirmed' && r.corrections.length > 0);
+      const unconfirmedDraft = [...existingRecords]
+        .reverse()
+        .find((r) => r.status !== 'confirmed');
+      const target = unconfirmedCorrected || unconfirmedDraft;
+
+      let nextRecords = [...existingRecords];
+      let undoReply = 'Nothing unconfirmed left to undo; confirmed records were left untouched.';
+      if (target && target.status !== 'confirmed') {
+        if (target.corrections.length > 0) {
+          const cloned: BeneficiaryRecord = {
+            ...target,
+            fields: { ...target.fields },
+            corrections: [...target.corrections]
+          };
+          undoLastCorrection(cloned);
+          cloned.issues = detectRecordIssues(cloned, nextRecords);
+          cloned.status = computeRecordLifecycleStatus(cloned);
+          nextRecords = nextRecords.map((r) => (r.id === cloned.id ? cloned : r));
+          await store.saveRecord(cloned);
+          undoReply = `Done — reverted the last correction on ${cloned.fields.name?.value || 'this draft'}.`;
+        } else {
+          if (store.deleteRecord) {
+            await store.deleteRecord(target.id);
+          }
+          nextRecords = nextRecords.filter((r) => r.id !== target.id);
+          undoReply = `Done — removed the unconfirmed draft for ${target.fields.name?.value || 'that visit'}.`;
+        }
+      }
+
+      const activeSess = session;
+      session.conversationState = 'GENERATING_FOLLOWUP';
+      session.currentQuestion = (activeSess.askedQuestions || [])
+        .filter((q) => !(activeSess.answeredQuestions || []).some((a) => a.question === q))
+        .slice(-1)[0];
+      session.history = [
+        ...(session.history || []),
+        { role: 'user', text: cleanMsg, timestamp: new Date().toISOString() },
+        { role: 'assistant', text: undoReply, timestamp: new Date().toISOString() }
+      ];
+      await store.saveSession(session);
+
+      return {
+        sessionId: session.id,
+        conversationState: 'GENERATING_FOLLOWUP',
+        shouldContinueListening: true,
+        shouldOpenReview: false,
+        reply: {
+          id: `msg_${Date.now()}`,
+          role: 'assistant',
+          text: undoReply,
+          language: input.language,
+          timestamp: new Date().toISOString()
+        },
+        records: nextRecords,
+        reconciliation: reconcileSession(nextRecords, session.visitsMentioned),
+        summary: generateDayCloseSummary(session.id, nextRecords, session.visitsMentioned, undefined, input.language),
+        providerUsed: 'deterministic',
+        extractorUsed: session.extractorUsed || 'rules'
+      };
+    }
+
+    if (detectNoIntent(cleanMsg)) {
+      const keepReply = 'Okay, kept your saved records as they are.';
+      const activeSess = session;
+      session.conversationState = 'GENERATING_FOLLOWUP';
+      session.currentQuestion = (activeSess.askedQuestions || [])
+        .filter((q) => !(activeSess.answeredQuestions || []).some((a) => a.question === q))
+        .slice(-1)[0];
+      session.history = [
+        ...(session.history || []),
+        { role: 'user', text: cleanMsg, timestamp: new Date().toISOString() },
+        { role: 'assistant', text: keepReply, timestamp: new Date().toISOString() }
+      ];
+      await store.saveSession(session);
+      return {
+        sessionId: session.id,
+        conversationState: 'GENERATING_FOLLOWUP',
+        shouldContinueListening: true,
+        shouldOpenReview: false,
+        reply: {
+          id: `msg_${Date.now()}`,
+          role: 'assistant',
+          text: keepReply,
           language: input.language,
           timestamp: new Date().toISOString()
         },
