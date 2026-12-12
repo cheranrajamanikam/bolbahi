@@ -803,6 +803,35 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
                   </div>
                 )}
 
+                {m.dueList && (
+                  <div
+                    data-testid="voice-due-list-card"
+                    style={{
+                      marginTop: 8,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      backgroundColor: 'var(--glass-bg)',
+                      border: '1px solid var(--glass-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6
+                    }}
+                  >
+                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      Due Follow-Up Visits ({m.dueList.length})
+                    </div>
+                    {m.dueList.length === 0 ? (
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>No follow-up visits due right now.</div>
+                    ) : (
+                      m.dueList.map((d) => (
+                        <div key={d.followUpId} style={{ fontSize: '0.82rem', paddingBottom: 4, borderBottom: '1px solid var(--border-subtle)' }}>
+                          <strong>{d.name}</strong> · {d.village} — {d.reason} <span style={{ color: 'var(--text-muted)' }}>({d.dueText})</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
                 {m.actions && m.actions.length > 0 && (
                   <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {m.actions.map((a, idx) => (

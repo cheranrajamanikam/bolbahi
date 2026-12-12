@@ -159,7 +159,7 @@ async function main() {
       await chatInput.fill('kal kiske ghar jaana hai?');
       await sendBtn.click();
       await cDue;
-      await page.waitForTimeout(400);
+      await page.getByTestId('voice-due-list-card').waitFor({ state: 'visible', timeout: 5000 });
       result.checks.voiceDueList = 'PASS';
     }
 

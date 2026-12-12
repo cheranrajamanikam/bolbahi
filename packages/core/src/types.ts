@@ -232,6 +232,16 @@ export interface WorkerProfile {
   createdAt: string;
 }
 
+export interface DueListItem {
+  followUpId: string;
+  recordId: string;
+  name: string;
+  village: string;
+  reason: string;
+  dueText: string;
+  dueDateIso?: string;
+}
+
 export interface AssistantAction {
   type:
     | 'extract_records'
@@ -241,7 +251,8 @@ export interface AssistantAction {
     | 'acknowledge_flag'
     | 'ask_clarification'
     | 'correction_applied'
-    | 'speak_summary';
+    | 'speak_summary'
+    | 'due_list';
   status: 'suggested' | 'attempted' | 'completed' | 'failed';
   description: string;
   recordId?: string;
@@ -256,4 +267,5 @@ export interface AssistantMessage {
   actions?: AssistantAction[];
   readbackText?: string;
   missingPrompts?: string[];
+  dueList?: DueListItem[];
 }

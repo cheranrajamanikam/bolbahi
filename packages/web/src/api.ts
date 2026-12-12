@@ -3,6 +3,7 @@ import {
   BeneficiaryRecord,
   ConversationState,
   DayCloseSummary,
+  DueListItem,
   FollowUpItem,
   MemoryItem,
   Reconciliation,
@@ -300,6 +301,7 @@ export async function sendAssistantTurn(params: {
   records: BeneficiaryRecord[];
   reconciliation: Reconciliation;
   summary: DayCloseSummary;
+  dueList?: DueListItem[];
   providerUsed: 'llm' | 'deterministic';
   extractorUsed?: 'llm' | 'rules-fallback' | 'rules';
   providerDetail?: string;

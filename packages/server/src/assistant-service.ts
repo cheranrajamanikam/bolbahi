@@ -11,6 +11,7 @@ import {
   AssistantMessage,
   BeneficiaryRecord,
   ConversationState,
+  DueListItem,
   SupportedLanguage,
   applyCorrection,
   computeRecordLifecycleStatus,
@@ -46,6 +47,7 @@ export interface AssistantTurnOutput {
   records: BeneficiaryRecord[];
   reconciliation: ReturnType<typeof reconcileSession>;
   summary: ReturnType<typeof generateDayCloseSummary>;
+  dueList?: DueListItem[];
   providerUsed: 'llm' | 'deterministic';
   extractorUsed: 'llm' | 'rules-fallback' | 'rules';
   providerDetail?: string;
@@ -89,6 +91,52 @@ function detectSkipOrLaterIntent(text: string): 'skip' | 'later' | null {
 function detectHisaabIntent(text: string): boolean {
   return /\b(aaj ka hisaab|aaj ka hisab|today'?s summary|daily summary|hisaab batao|summary batao|speak summary)\b/i.test(text) ||
     /(आज का हिसाब|हिसाब बताओ)/.test(text);
+}
+
+function detectDueListIntent(text: string): boolean {
+  return /\b(kal|aaj|is hafte|agla|agle)\s+(kis|kiske|kahan|kaun|kisko)\b[\s\S]*\b(ghar|visit|jaana|jana|milna|milne|baaki|baki|due)\b/i.test(text) ||
+    /\b(kiske|kis)\s+(ghar|yahan)\s+(jaana|jana|milna|milne)\b/i.test(text) ||
+    /\b(due list|follow[- ]?up list|who do i (need to )?visit|whose (house|home|visit)|visits due|tomorrow'?s? (visits?|schedule|follow[- ]?ups?)|pending follow[- ]?ups?)\b/i.test(text) ||
+    /(कल\s*किसके\s*घर|किसके\s*घर\s*जाना|आज\s*किसके\s*घर)/.test(text);
+}
+
+function buildDueListSpeech(items: DueListItem[], language: SupportedLanguage): string {
+  if (items.length === 0) {
+    switch (language) {
+      case 'hi':
+        return 'अभी कोई बाकी फॉलो-अप विज़िट पेंडिंग नहीं है।';
+      case 'hinglish':
+        return 'Abhi koi baaki follow-up ghar visit pending nahi hai.';
+      case 'kn':
+        return 'ಪ್ರಸ್ತುತ ಯಾವುದೇ ಬಾಕಿ ಫಾಲೋ-ಅಪ್ ಭೇಟಿಗಳಿಲ್ಲ.';
+      case 'ta':
+        return 'தற்போது நிலுவையில் உள்ள பின்தொடர்தல் வீட்டுப் பார்வைகள் எதுவும் இல்லை.';
+      case 'te':
+        return 'ప్రస్తుతం పెండింగ్‌లో ఉన్న ఫాలో-అప్ సందర్శనలు ఏవీ లేవు.';
+      case 'ml':
+        return 'നിലവിൽ തീർപ്പാക്കാത്ത ഫോളോ-അപ്പ് സന്ദർശനങ്ങളൊന്നുമില്ല.';
+      default:
+        return 'You have no follow-up home visits due right now.';
+    }
+  }
+  const lines = items.slice(0, 4).map((d) => `${d.name} (${d.village}): ${d.reason}`);
+  const extra = items.length > 4 ? ` (+${items.length - 4} more)` : '';
+  switch (language) {
+    case 'hi':
+      return `कल और आने वाले फॉलो-अप के ${items.length} घर हैं: ${lines.join('; ')}${extra}.`;
+    case 'hinglish':
+      return `Aapke ${items.length} follow-up visits due hain: ${lines.join('; ')}${extra}.`;
+    case 'kn':
+      return `ನಿಮ್ಮ ${items.length} ಫಾಲೋ-ಅಪ್ ಭೇಟಿಗಳು ಬಾಕಿ ಇವೆ: ${lines.join('; ')}${extra}.`;
+    case 'ta':
+      return `உங்களுக்கு ${items.length} பின்தொடர்தல் பார்வைகள் உள்ளன: ${lines.join('; ')}${extra}.`;
+    case 'te':
+      return `మీకు ${items.length} ఫాలో-అప్ సందర్శనలు ఉన్నాయి: ${lines.join('; ')}${extra}.`;
+    case 'ml':
+      return `നിങ്ങൾക്ക് ${items.length} ഫോളോ-അപ്പ് സന്ദർശനങ്ങൾ ഉണ്ട്: ${lines.join('; ')}${extra}.`;
+    default:
+      return `You have ${items.length} follow-up visit${items.length === 1 ? '' : 's'} due: ${lines.join('; ')}${extra}.`;
+  }
 }
 
 function detectCorrectionIntent(text: string): boolean {
@@ -309,8 +357,9 @@ export async function processAssistantTurn(
   const isConfirmingYes = session?.conversationState === 'CONFIRMING' && detectYesIntent(cleanMsg);
   const isRepeat = detectRepeatIntent(cleanMsg);
   const skipOrLater = detectSkipOrLaterIntent(cleanMsg);
-  const isHisaabRequest = detectHisaabIntent(cleanMsg);
-  const isCorrectionRequest = existingRecords.length > 0 && detectCorrectionIntent(cleanMsg);
+  const isDueListRequest = detectDueListIntent(cleanMsg);
+  const isHisaabRequest = !isDueListRequest && detectHisaabIntent(cleanMsg);
+  const isCorrectionRequest = existingRecords.length > 0 && !isDueListRequest && detectCorrectionIntent(cleanMsg);
 
   let combinedRecords: BeneficiaryRecord[] = [...existingRecords];
   let extractorUsed: 'llm' | 'rules-fallback' | 'rules' = 'rules';
@@ -318,6 +367,7 @@ export async function processAssistantTurn(
   let fallbackReason: string | undefined;
   let visitsMentioned = session?.visitsMentioned;
   let immediateReplyOverride: string | undefined;
+  let dueListItems: DueListItem[] | undefined;
   let forceStayInConversation = false;
 
   if (isRepeat && session?.history && session.history.length > 0) {
@@ -345,7 +395,58 @@ export async function processAssistantTurn(
     }
   }
 
-  if (isHisaabRequest) {
+  if (isDueListRequest) {
+    const [allWorkerRecords, allFollowUps] = await Promise.all([
+      store.listAllRecords(input.workerId),
+      store.listFollowUps(input.workerId)
+    ]);
+    const recMap = new Map(allWorkerRecords.map((r) => [r.id, r]));
+    const pendingFollowUps = allFollowUps.filter((f) => f.status !== 'completed');
+    const seenRecIds = new Set<string>();
+    const items: DueListItem[] = [];
+
+    for (const fu of pendingFollowUps) {
+      seenRecIds.add(fu.recordId);
+      const rec = recMap.get(fu.recordId);
+      items.push({
+        followUpId: fu.id || `fu_${fu.recordId}`,
+        recordId: fu.recordId,
+        name: rec?.fields.name?.value || fu.beneficiaryName || 'Unnamed beneficiary',
+        village: rec?.fields.place?.value || 'Village not specified',
+        reason: fu.note || rec?.fields.followUp?.value.text || 'Scheduled follow-up',
+        dueText: fu.dueText || 'Scheduled',
+        dueDateIso: fu.dueDateIso
+      });
+    }
+    for (const rec of allWorkerRecords) {
+      if (rec.fields.followUp?.value?.text && !seenRecIds.has(rec.id)) {
+        const matchingCompleted = allFollowUps.some((f) => f.recordId === rec.id && f.status === 'completed');
+        if (!matchingCompleted) {
+          items.push({
+            followUpId: `fu_${rec.id}`,
+            recordId: rec.id,
+            name: rec.fields.name?.value || 'Unnamed beneficiary',
+            village: rec.fields.place?.value || 'Village not specified',
+            reason: rec.fields.followUp.value.text,
+            dueText: rec.fields.followUp.value.relativeTime || 'Next visit'
+          });
+        }
+      }
+    }
+
+    items.sort((a, b) => (a.dueDateIso || '9999-12-31').localeCompare(b.dueDateIso || '9999-12-31'));
+    dueListItems = items;
+    extractorUsed = session?.extractorUsed || 'rules';
+    actions.push({
+      type: 'due_list',
+      status: 'completed',
+      description: items.length === 0 ? 'No follow-up visits due.' : `Found ${items.length} due follow-up visit(s).`
+    });
+    if (items.length === 0) {
+      immediateReplyOverride = buildDueListSpeech([], input.language);
+    }
+    forceStayInConversation = true;
+  } else if (isHisaabRequest) {
     const allWorkerRecords = await store.listAllRecords(input.workerId);
     const todayIso = toIstDate();
     const todayRecs = allWorkerRecords.filter((r) => !r.createdAt || toIstDate(new Date(r.createdAt)) === todayIso);
@@ -446,7 +547,7 @@ export async function processAssistantTurn(
   ];
 
   const answeredQuestions = [...(session?.answeredQuestions || [])];
-  if (session?.currentQuestion && !isHisaabRequest && !isCorrectionRequest) {
+  if (session?.currentQuestion && !isHisaabRequest && !isDueListRequest && !isCorrectionRequest) {
     answeredQuestions.push({ question: session.currentQuestion, answer: cleanMsg });
   }
   const askedQuestions = [...(session?.askedQuestions || [])];
@@ -590,6 +691,10 @@ export async function processAssistantTurn(
     askedQuestions.push(currentQuestion);
     shouldContinueListening = true;
     shouldOpenReview = false;
+  } else if (forceStayInConversation) {
+    conversationState = 'GENERATING_FOLLOWUP';
+    shouldOpenReview = false;
+    shouldContinueListening = true;
   } else if (combinedRecords.length > 0) {
     conversationState = 'CONFIRMING';
     shouldOpenReview = true;
@@ -608,6 +713,38 @@ export async function processAssistantTurn(
       ? `${immediateReplyOverride} One detail to clarify: ${currentQuestion}`
       : immediateReplyOverride;
     providerUsed = 'deterministic';
+  } else if (dueListItems && dueListItems.length > 0) {
+    const fallbackDueSpeech = buildDueListSpeech(dueListItems, input.language);
+    if (llmService.getConfiguredProviders().length > 0) {
+      try {
+        const completion = await llmService.complete({
+          messages: [
+            {
+              role: 'system',
+              content: `You are BolBahi. Phrase ONLY the visits listed in DUE_LIST_JSON naturally in "${input.language}" (1-3 short spoken sentences for TTS).
+Include every beneficiary's name, village, and reason from DUE_LIST_JSON. NEVER invent extra people, villages, or medical advice.`
+            },
+            { role: 'user', content: `DUE_LIST_JSON=${JSON.stringify(dueListItems)}` }
+          ],
+          maxTokens: 200,
+          temperature: 0.1
+        });
+        const candidate = completion.content.trim();
+        const allNamesPresent = dueListItems.slice(0, 4).every((item) =>
+          candidate.toLowerCase().includes(item.name.toLowerCase())
+        );
+        if (allNamesPresent) {
+          replyText = candidate;
+          providerUsed = 'llm';
+        } else {
+          replyText = fallbackDueSpeech;
+        }
+      } catch {
+        replyText = fallbackDueSpeech;
+      }
+    } else {
+      replyText = fallbackDueSpeech;
+    }
   } else if (llmService.getConfiguredProviders().length > 0) {
     try {
       const systemPrompt = `You are BolBahi, a warm, respectful voice-first documentation assistant for India's frontline health workers (ASHA, ANM, Anganwadi).
@@ -683,7 +820,8 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
     timestamp: new Date().toISOString(),
     actions,
     readbackText,
-    missingPrompts: allMissingPrompts.slice(0, 4)
+    missingPrompts: allMissingPrompts.slice(0, 4),
+    dueList: dueListItems
   };
 
   return {
@@ -697,6 +835,7 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
     records: combinedRecords,
     reconciliation,
     summary,
+    dueList: dueListItems,
     providerUsed,
     extractorUsed,
     providerDetail,

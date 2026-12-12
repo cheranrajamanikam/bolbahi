@@ -440,4 +440,52 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(doneRes.status).toBe(200);
     expect(doneRes.body.followUp.status).toBe('completed');
   });
+
+  it('17. Voice due list answers "kal kiske ghar jaana hai?" deterministically from DB & handles empty list (Feature 5)', async () => {
+    const emptyTurn = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: 'kal kiske ghar jaana hai?',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(emptyTurn.status).toBe(200);
+    expect(Array.isArray(emptyTurn.body.dueList)).toBe(true);
+    expect(emptyTurn.body.dueList.length).toBe(0);
+    expect(emptyTurn.body.records.length).toBe(0);
+    expect(emptyTurn.body.reply.text.toLowerCase()).toContain('nahi');
+
+    const seedRes = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'Sunita ke ghar gaye 7 mahine garbhwati hai kalyanpur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(seedRes.status).toBe(201);
+    const recId = seedRes.body.records[0].id;
+    await request(app)
+      .patch(`/api/records/${recId}`)
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ followUp: { text: 'BP checkup', relativeTime: 'Tomorrow' } });
+
+    const dueTurn = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        sessionId: seedRes.body.session.id,
+        message: 'kal kiske ghar jaana hai?',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(dueTurn.status).toBe(200);
+    expect(dueTurn.body.dueList.length).toBeGreaterThanOrEqual(1);
+    expect(dueTurn.body.dueList[0].name).toBe('Sunita');
+    expect(dueTurn.body.dueList[0].village).toBe('Kalyanpur');
+    expect(dueTurn.body.dueList[0].reason).toContain('BP checkup');
+    expect(dueTurn.body.reply.text).toContain('Sunita');
+    expect(dueTurn.body.records.length).toBe(1);
+  });
 });
