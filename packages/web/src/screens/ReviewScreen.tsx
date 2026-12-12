@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Language, translations } from '../i18n';
+import { getRoleTemplateConfig, ROLE_TEMPLATES, RoleTemplateId, setRoleTemplateConfig } from '../preferences';
 import {
   acknowledgeDangerFlag,
   applyRecordCorrection,
@@ -88,6 +89,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [continuityMap, setContinuityMap] = useState<Record<string, ContinuityResult>>({});
+  const [roleTemplate, setRoleTemplate] = useState<RoleTemplateId>(() => getRoleTemplateConfig());
 
   useEffect(() => {
     let active = true;
@@ -314,6 +316,29 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           )}
         </div>
       )}
+
+      {/* Config-driven Role Template Selector (Feature 12) */}
+      <div className="glass-panel" data-testid="role-template-strip" style={{ padding: '10px 14px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: '0.84rem' }}>Role Field Template:</strong>
+          {(['ASHA', 'ANM', 'Anganwadi'] as RoleTemplateId[]).map((rid) => (
+            <button
+              key={rid}
+              type="button"
+              data-testid={`role-template-${rid}`}
+              aria-pressed={roleTemplate === rid}
+              onClick={() => setRoleTemplate(setRoleTemplateConfig(rid))}
+              className={roleTemplate === rid ? 'btn-primary' : 'btn-secondary'}
+              style={{ minHeight: 36, padding: '4px 12px', fontSize: '0.8rem' }}
+            >
+              {rid}
+            </button>
+          ))}
+        </div>
+        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          {ROLE_TEMPLATES[roleTemplate].title}: {ROLE_TEMPLATES[roleTemplate].trackedFields.map((f) => f.label).join(' · ')}
+        </span>
+      </div>
 
       {records.length === 0 ? (
         <div className="surface-card" style={{ textAlign: 'center', padding: 48 }}>

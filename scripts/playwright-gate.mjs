@@ -199,6 +199,14 @@ async function main() {
     // Navigate to Review & confirm 1st record only (leave others incomplete/unconfirmed)
     await page.locator('[data-nav="review"]').click();
     await page.waitForTimeout(600);
+    if (extras.has('roletemplate')) {
+      await page.getByTestId('role-template-strip').waitFor({ state: 'visible', timeout: 5000 });
+      await page.getByTestId('role-template-ANM').click();
+      const stripTxt = await page.getByTestId('role-template-strip').innerText();
+      assert(/ANM Immunization/i.test(stripTxt) && /Vaccinations Given/i.test(stripTxt), 'ANM role template did not activate');
+      await page.getByTestId('role-template-ASHA').click();
+      result.checks.roleTemplates = 'PASS';
+    }
     if (extras.has('evidence')) {
       const tapField = page.locator('[data-testid="evidence-field-btn"]').first();
       await tapField.click();

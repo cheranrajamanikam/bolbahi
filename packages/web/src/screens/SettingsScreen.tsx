@@ -8,7 +8,7 @@ import {
   unlockWorkspace
 } from '../api';
 import { WorkerProfile } from '@bolbahi/core';
-import { getMinutesPerVisitConfig, setMinutesPerVisitConfig } from '../preferences';
+import { getMinutesPerVisitConfig, getRoleTemplateConfig, ROLE_TEMPLATES, RoleTemplateId, setMinutesPerVisitConfig, setRoleTemplateConfig } from '../preferences';
 import {
   Database,
   Trash2,
@@ -40,6 +40,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [minutesPerVisit, setMinutesPerVisit] = useState<number>(() => getMinutesPerVisitConfig());
+  const [roleTemplate, setRoleTemplate] = useState<RoleTemplateId>(() => getRoleTemplateConfig());
 
   const handleLoadDemo = async () => {
     setBusy('load');
@@ -276,6 +277,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             >
               Apply
             </button>
+          </div>
+          <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 6 }}>Worker Field Template</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {(['ASHA', 'ANM', 'Anganwadi'] as RoleTemplateId[]).map((rid) => (
+                <button
+                  key={rid}
+                  type="button"
+                  onClick={() => {
+                    const saved = setRoleTemplateConfig(rid);
+                    setRoleTemplate(saved);
+                    setStatusMsg({ ok: true, text: `Role template set to ${ROLE_TEMPLATES[saved].title}.` });
+                  }}
+                  className={roleTemplate === rid ? 'btn-primary' : 'btn-secondary'}
+                  style={{ minHeight: 40, fontSize: '0.82rem' }}
+                >
+                  {rid}
+                </button>
+              ))}
+            </div>
           </div>
         </section>
 

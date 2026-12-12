@@ -4,7 +4,7 @@ import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
 import { encodePcm16Wav } from '../src/audioEncoder';
-import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText } from '../src/preferences';
+import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText, ROLE_TEMPLATES, getRoleTemplateConfig, setRoleTemplateConfig } from '../src/preferences';
 
 describe('Web App Test Suite', () => {
   it('1. Internationalization dictionary completeness', () => {
@@ -103,5 +103,27 @@ describe('Web App Test Suite', () => {
     expect(safe).toContain('Visits mentioned: 2');
     const named = buildShareableHisaabText(sample, false);
     expect(named).toContain('Sunita Devi');
+  });
+
+  it('9. Role templates default to ASHA and reference only valid BeneficiaryRecord field keys', () => {
+    const store: Record<string, string> = {};
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; }
+    };
+    const validKeys = new Set([
+      'name', 'beneficiaryType', 'place', 'gestation', 'age', 'symptoms',
+      'vaccinationsGiven', 'vaccinationsPlanned', 'serviceProvided', 'medicineOrSupplement', 'followUp'
+    ]);
+    expect(getRoleTemplateConfig()).toBe('ASHA');
+    for (const tpl of Object.values(ROLE_TEMPLATES)) {
+      expect(tpl.trackedFields.length).toBeGreaterThanOrEqual(5);
+      for (const f of tpl.trackedFields) {
+        expect(validKeys.has(f.key)).toBe(true);
+      }
+    }
+    expect(setRoleTemplateConfig('ANM')).toBe('ANM');
+    expect(getRoleTemplateConfig()).toBe('ANM');
   });
 });
