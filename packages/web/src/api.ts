@@ -422,6 +422,21 @@ export async function undoRecordCorrection(recordId: string): Promise<{ record: 
   return safeJson(res);
 }
 
+export interface RecordHistoryEntry {
+  who: string;
+  what: string;
+  when: string;
+  detail: string;
+}
+
+export async function getRecordHistory(
+  recordId: string
+): Promise<{ recordId: string; appendOnly: boolean; history: RecordHistoryEntry[] }> {
+  const res = await apiFetch(`/records/${encodeURIComponent(recordId)}/history`);
+  if (!res.ok) return { recordId, appendOnly: true, history: [] };
+  return safeJson(res);
+}
+
 export interface ContinuityResult {
   referenceOnly: boolean;
   beneficiaryName?: string;

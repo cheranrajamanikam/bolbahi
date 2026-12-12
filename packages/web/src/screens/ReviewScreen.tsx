@@ -7,7 +7,9 @@ import {
   confirmRecordApi,
   ContinuityResult,
   getRecordContinuity,
+  getRecordHistory,
   patchRecord,
+  RecordHistoryEntry,
   undoRecordCorrection
 } from '../api';
 import {
@@ -90,6 +92,18 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [continuityMap, setContinuityMap] = useState<Record<string, ContinuityResult>>({});
   const [roleTemplate, setRoleTemplate] = useState<RoleTemplateId>(() => getRoleTemplateConfig());
+  const [openHistoryId, setOpenHistoryId] = useState<string | null>(null);
+  const [historyMap, setHistoryMap] = useState<Record<string, RecordHistoryEntry[]>>({});
+
+  const handleToggleHistory = async (recordId: string) => {
+    if (openHistoryId === recordId) {
+      setOpenHistoryId(null);
+      return;
+    }
+    setOpenHistoryId(recordId);
+    const res = await getRecordHistory(recordId).catch(() => ({ recordId, appendOnly: true, history: [] }));
+    setHistoryMap((prev) => ({ ...prev, [recordId]: res.history }));
+  };
 
   useEffect(() => {
     let active = true;
@@ -403,6 +417,16 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         <Edit3 size={14} />
                         {isEditing ? 'Cancel' : 'Edit'}
                       </button>
+                      <button
+                        type="button"
+                        data-testid="record-history-btn"
+                        onClick={() => handleToggleHistory(record.id)}
+                        className="btn-secondary"
+                        style={{ minHeight: 36, padding: '6px 12px', fontSize: '0.82rem' }}
+                      >
+                        <History size={14} />
+                        History
+                      </button>
                     </div>
                   </div>
 
@@ -705,6 +729,35 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {openHistoryId === record.id && (
+                    <div
+                      data-testid="record-history-drawer"
+                      style={{
+                        marginTop: 12,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        backgroundColor: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: '0.8rem'
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <History size={14} /> Append-Only Record Audit History
+                      </div>
+                      {(historyMap[record.id] || []).length === 0 ? (
+                        <div className="text-muted">Loading history...</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {(historyMap[record.id] || []).map((h, hi) => (
+                            <div key={hi} style={{ color: 'var(--text-secondary)' }}>
+                              <strong>[{new Date(h.when).toLocaleTimeString()}]</strong> <code>{h.what}</code> by <em>{h.who}</em> — {h.detail}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}

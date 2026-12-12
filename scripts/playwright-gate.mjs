@@ -214,6 +214,14 @@ async function main() {
       result.checks.evidenceOnTap = 'PASS';
     }
 
+    if (extras.has('history')) {
+      await page.locator('[data-testid="record-history-btn"]').first().click();
+      await page.getByTestId('record-history-drawer').waitFor({ state: 'visible', timeout: 5000 });
+      const histText = await page.getByTestId('record-history-drawer').innerText();
+      assert(/RECORD_CAPTURED/i.test(histText), 'Append-only record history missing RECORD_CAPTURED');
+      result.checks.recordHistory = 'PASS';
+    }
+
     const confirmBtn = page.getByRole('button', { name: /Confirm Record|Confirm/i }).first();
     await confirmBtn.click();
     await page.waitForTimeout(1200);

@@ -665,4 +665,33 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(ok.body.pendingReviewsCount).toBe(1);
     expect(ok.body.perWorker.some((w: any) => w.workerName === 'Asha One' && w.totalConfirmed === 1)).toBe(true);
   });
+
+  it('22. Record history endpoint returns append-only chronological who/what/when log (Feature 13)', async () => {
+    const s = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'Sunita ke ghar gaye 7 mahine garbhwati hai kalyanpur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    const recId = s.body.records[0].id;
+    await request(app)
+      .patch(`/api/records/${recId}`)
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ place: 'Ramnagar' });
+    await request(app)
+      .post(`/api/records/${recId}/confirm`)
+      .set('x-bolbahi-access-code', accessCode);
+
+    const histRes = await request(app)
+      .get(`/api/records/${recId}/history`)
+      .set('x-bolbahi-access-code', accessCode);
+    expect(histRes.status).toBe(200);
+    expect(histRes.body.appendOnly).toBe(true);
+    const whats = histRes.body.history.map((h: any) => h.what);
+    expect(whats).toContain('RECORD_CAPTURED');
+    expect(whats).toContain('RECORD_EDITED');
+    expect(whats).toContain('RECORD_CONFIRMED');
+  });
 });

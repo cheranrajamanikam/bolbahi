@@ -858,6 +858,12 @@ export function createApiRouter(
     }
 
     await store.saveRecord(record);
+    await store.logAudit({
+      workerId,
+      action: 'RECORD_EDITED',
+      targetId: record.id,
+      detail: `fields=${Object.keys(body).filter((k) => body[k] !== undefined).join(',') || 'edit'}`
+    });
     if (record.fields.followUp?.value?.text && (body.followUp || body.name)) {
       await store.saveFollowUp({
         id: `fu_${record.id}`,
@@ -896,6 +902,12 @@ export function createApiRouter(
       updatedRecord.status = computeRecordLifecycleStatus(updatedRecord);
     }
     await store.saveRecord(updatedRecord);
+    await store.logAudit({
+      workerId,
+      action: 'RECORD_CORRECTED',
+      targetId: updatedRecord.id,
+      detail: `${correction.field} (${method}): ${typeof correction.newValue === 'object' ? JSON.stringify(correction.newValue) : correction.newValue}`
+    });
     res.json({ record: updatedRecord, correction });
   });
 
@@ -992,7 +1004,63 @@ export function createApiRouter(
       reverted.status = computeRecordLifecycleStatus(reverted);
     }
     await store.saveRecord(reverted);
+    await store.logAudit({
+      workerId,
+      action: 'RECORD_UNDONE',
+      targetId: reverted.id,
+      detail: 'Reverted last correction'
+    });
     res.json({ success: true, record: reverted });
+  });
+
+  router.get('/records/:id/history', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
+    const record = await store.getRecord(id);
+    if (!record) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    }
+    if (!ownsResource(record.workerId, workerId)) {
+      return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Access denied for this record' } });
+    }
+
+    const audits = store.listAuditLogsForTarget ? await store.listAuditLogsForTarget(record.id) : [];
+    const whoLabel = record.workerId && record.workerId !== 'default' ? record.workerId : 'Worker (Default)';
+    const timeline: Array<{ who: string; what: string; when: string; detail: string }> = [
+      {
+        who: whoLabel,
+        what: 'RECORD_CAPTURED',
+        when: record.createdAt || new Date().toISOString(),
+        detail: `Captured visit (${record.fields.name?.value || 'Unnamed'})`
+      }
+    ];
+    for (const c of record.corrections || []) {
+      timeline.push({
+        who: whoLabel,
+        what: `CORRECTION_${c.method.toUpperCase()}`,
+        when: c.timestamp,
+        detail: `Changed ${c.field} -> ${typeof c.newValue === 'object' ? JSON.stringify(c.newValue) : String(c.newValue)}`
+      });
+    }
+    for (const a of audits) {
+      timeline.push({
+        who: a.workerId || whoLabel,
+        what: a.action,
+        when: a.createdAt,
+        detail: a.detail || a.action
+      });
+    }
+    if (record.confirmedAt && !audits.some((a) => a.action === 'RECORD_CONFIRMED')) {
+      timeline.push({
+        who: whoLabel,
+        what: 'RECORD_CONFIRMED',
+        when: record.confirmedAt,
+        detail: 'Record officially confirmed'
+      });
+    }
+
+    timeline.sort((a, b) => a.when.localeCompare(b.when));
+    res.json({ recordId: record.id, appendOnly: true, history: timeline });
   });
 
   router.get('/records/:id/continuity', async (req: Request, res: Response) => {

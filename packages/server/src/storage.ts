@@ -53,6 +53,7 @@ export interface IDataStore {
 
   // Audit & Maintenance
   logAudit(entry: AuditLogInput): Promise<void>;
+  listAuditLogsForTarget?(targetId: string): Promise<Array<AuditLogInput & { createdAt: string }>>;
   deleteAllData(workerId?: string): Promise<void>;
   checkConnection?(): Promise<{ ok: boolean; pgvector: boolean; error?: string }>;
 }
@@ -348,6 +349,11 @@ export class JsonFileDataStore implements IDataStore {
     this.writeJson(this.auditFile, list);
   }
 
+  public async listAuditLogsForTarget(targetId: string): Promise<Array<AuditLogInput & { createdAt: string }>> {
+    const list = this.readJson<Array<AuditLogInput & { createdAt: string }>>(this.auditFile);
+    return list.filter((e) => e.targetId === targetId).reverse();
+  }
+
   public async deleteAllData(workerId?: string): Promise<void> {
     if (!workerId) {
       this.writeJson(this.sessionsFile, []);
@@ -415,6 +421,7 @@ export class UnavailableDataStore implements IDataStore {
   public async completeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
   public async snoozeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
   public async logAudit(): Promise<void> { /* non-fatal when DB unavailable */ }
+  public async listAuditLogsForTarget(): Promise<Array<AuditLogInput & { createdAt: string }>> { return []; }
   public async deleteAllData(): Promise<void> { this.fail(); }
   public async checkConnection(): Promise<{ ok: boolean; pgvector: boolean; error?: string }> {
     return { ok: false, pgvector: false, error: this.unavailableReason };

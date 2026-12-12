@@ -399,6 +399,20 @@ export class PostgresDataStore implements IDataStore {
     );
   }
 
+  public async listAuditLogsForTarget(targetId: string): Promise<Array<AuditLogInput & { createdAt: string }>> {
+    const res = await this.pool.query(
+      'SELECT worker_id, action, target_id, detail, created_at FROM audit_logs WHERE target_id = $1 ORDER BY created_at ASC',
+      [targetId]
+    );
+    return res.rows.map((r: any) => ({
+      workerId: r.worker_id,
+      action: r.action,
+      targetId: r.target_id || undefined,
+      detail: r.detail || undefined,
+      createdAt: new Date(r.created_at).toISOString()
+    }));
+  }
+
   public async deleteAllData(workerId?: string): Promise<void> {
     if (!workerId) {
       await this.pool.query('TRUNCATE followups, records, sessions, memory_items CASCADE');
