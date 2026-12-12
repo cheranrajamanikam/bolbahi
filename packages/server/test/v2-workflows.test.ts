@@ -694,4 +694,41 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(whats).toContain('RECORD_EDITED');
     expect(whats).toContain('RECORD_CONFIRMED');
   });
+
+  it('23. Voice search "show Sunita\'s visits" queries DB deterministically without spawning duplicate visits (Feature 14)', async () => {
+    await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'Sunita ke ghar gaye 7 mahine garbhwati hai kalyanpur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+
+    const searchTurn = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: "show Sunita's visits",
+        language: 'en',
+        consentGiven: true
+      });
+    expect(searchTurn.status).toBe(200);
+    expect(Array.isArray(searchTurn.body.searchResults)).toBe(true);
+    expect(searchTurn.body.searchResults.length).toBeGreaterThanOrEqual(1);
+    expect(searchTurn.body.searchResults[0].name).toBe('Sunita');
+    expect(searchTurn.body.records.length).toBe(0);
+
+    const missTurn = await request(app)
+      .post('/api/assistant/turn')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        message: "show UnknownBeneficiaryX's visits",
+        language: 'en',
+        consentGiven: true
+      });
+    expect(missTurn.status).toBe(200);
+    expect(missTurn.body.searchResults).toEqual([]);
+    expect(missTurn.body.reply.text).toMatch(/No saved visits found/i);
+  });
 });

@@ -5,6 +5,7 @@ import {
   DayCloseSummary,
   DueListItem,
   FollowUpItem,
+  VoiceSearchResultItem,
   MemoryItem,
   Reconciliation,
   Session,
@@ -302,6 +303,7 @@ export async function sendAssistantTurn(params: {
   reconciliation: Reconciliation;
   summary: DayCloseSummary;
   dueList?: DueListItem[];
+  searchResults?: VoiceSearchResultItem[];
   clientCommand?: { type: 'slower'; speechRate: number };
   providerUsed: 'llm' | 'deterministic';
   extractorUsed?: 'llm' | 'rules-fallback' | 'rules';

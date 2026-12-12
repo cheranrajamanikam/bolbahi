@@ -242,6 +242,16 @@ export interface DueListItem {
   dueDateIso?: string;
 }
 
+export interface VoiceSearchResultItem {
+  recordId: string;
+  name: string;
+  status: string;
+  place?: string;
+  detail?: string;
+  createdAt?: string;
+  summary: string;
+}
+
 export interface AssistantAction {
   type:
     | 'extract_records'
@@ -252,7 +262,8 @@ export interface AssistantAction {
     | 'ask_clarification'
     | 'correction_applied'
     | 'speak_summary'
-    | 'due_list';
+    | 'due_list'
+    | 'voice_search';
   status: 'suggested' | 'attempted' | 'completed' | 'failed';
   description: string;
   recordId?: string;
@@ -268,4 +279,5 @@ export interface AssistantMessage {
   readbackText?: string;
   missingPrompts?: string[];
   dueList?: DueListItem[];
+  searchResults?: VoiceSearchResultItem[];
 }

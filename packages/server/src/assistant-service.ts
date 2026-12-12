@@ -13,6 +13,7 @@ import {
   ConversationState,
   DueListItem,
   SupportedLanguage,
+  VoiceSearchResultItem,
   applyCorrection,
   computeRecordLifecycleStatus,
   detectRecordIssues,
@@ -49,6 +50,7 @@ export interface AssistantTurnOutput {
   reconciliation: ReturnType<typeof reconcileSession>;
   summary: ReturnType<typeof generateDayCloseSummary>;
   dueList?: DueListItem[];
+  searchResults?: VoiceSearchResultItem[];
   clientCommand?: { type: 'slower'; speechRate: number };
   providerUsed: 'llm' | 'deterministic';
   extractorUsed: 'llm' | 'rules-fallback' | 'rules';
@@ -94,6 +96,27 @@ function detectSlowerIntent(text: string): boolean {
 
 function detectUndoIntent(text: string): boolean {
   return /^\s*(undo|undo that|revert|revert that|pichhla hatao|waapas karo|wapas karo|अंडू|वापस करो|पिछला हटाओ)\b/i.test(text);
+}
+
+function detectVoiceSearchIntent(text: string): string | null {
+  const clean = text.trim();
+  const stopWords = new Set(['kal', 'aaj', 'hisaab', 'hisab', 'summary', 'follow', 'follow-up', 'followup', 'due', 'all', 'my', 'today', 'tomorrow']);
+  const patterns = [
+    /^(?:show|find|search|lookup|get|list)\s+(?:all\s+)?(?:visits?|records?|details?|history)?\s*(?:for|of|about)?\s*([A-Za-z\u0900-\u0D7F]+(?:\s+[A-Za-z\u0900-\u0D7F]+)?)(?:'s|s')?\s*(?:visits?|records?|details?)?\s*[?!.]*$/i,
+    /^([A-Za-z\u0900-\u0D7F]+)(?:'s|s')\s+(?:visits?|records?|history)\s*[?!.]*$/i,
+    /^([A-Za-z\u0900-\u097F]+)\s+(?:ke|ki|ka)\s+(?:visits?|records?|daure|bhent|jaankari)\s*(?:dikhao|batao|show)?\s*[?!.]*$/i,
+    /^(?:dikhao|batao)\s+([A-Za-z\u0900-\u097F]+)\s+(?:ke|ki|ka)\s+(?:visits?|records?|daure)\s*[?!.]*$/i
+  ];
+  for (const re of patterns) {
+    const m = clean.match(re);
+    if (m && m[1]) {
+      const q = m[1].trim();
+      if (q.length >= 2 && !stopWords.has(q.toLowerCase())) {
+        return q;
+      }
+    }
+  }
+  return null;
 }
 
 function detectSkipOrLaterIntent(text: string): 'skip' | 'later' | null {
@@ -379,7 +402,8 @@ export async function processAssistantTurn(
   const skipOrLater = detectSkipOrLaterIntent(cleanMsg);
   const isDueListRequest = detectDueListIntent(cleanMsg);
   const isHisaabRequest = !isDueListRequest && detectHisaabIntent(cleanMsg);
-  const isCorrectionRequest = existingRecords.length > 0 && !isDueListRequest && detectCorrectionIntent(cleanMsg);
+  const voiceSearchQuery = !isDueListRequest && !isHisaabRequest ? detectVoiceSearchIntent(cleanMsg) : null;
+  const isCorrectionRequest = existingRecords.length > 0 && !isDueListRequest && !voiceSearchQuery && detectCorrectionIntent(cleanMsg);
 
   let combinedRecords: BeneficiaryRecord[] = [...existingRecords];
   let extractorUsed: 'llm' | 'rules-fallback' | 'rules' = 'rules';
@@ -388,6 +412,7 @@ export async function processAssistantTurn(
   let visitsMentioned = session?.visitsMentioned;
   let immediateReplyOverride: string | undefined;
   let dueListItems: DueListItem[] | undefined;
+  let searchResultItems: VoiceSearchResultItem[] | undefined;
   let forceStayInConversation = false;
 
   if (isRepeat) {
@@ -699,6 +724,48 @@ export async function processAssistantTurn(
       description: `Read out Aaj Ka Hisaab (${todayRecs.length} records, ${confirmed} confirmed).`
     });
     forceStayInConversation = true;
+  } else if (voiceSearchQuery) {
+    const allWorkerRecords = await store.listAllRecords(input.workerId);
+    const qLower = voiceSearchQuery.toLowerCase();
+    const matches = allWorkerRecords.filter((r) =>
+      (r.fields.name?.value || '').toLowerCase().includes(qLower) ||
+      (r.fields.place?.value || '').toLowerCase().includes(qLower) ||
+      r.segmentTranscript.toLowerCase().includes(qLower)
+    );
+    searchResultItems = matches.slice(0, 8).map((r) => {
+      const name = r.fields.name?.value || 'Unnamed';
+      const detail = r.fields.gestation?.value.raw || r.fields.age?.value.raw;
+      const place = r.fields.place?.value;
+      const parts = [
+        r.fields.beneficiaryType?.value?.replace('_', ' '),
+        detail,
+        place ? `Village: ${place}` : undefined,
+        r.fields.followUp?.value.text ? `Follow-up: ${r.fields.followUp.value.text}` : undefined
+      ].filter(Boolean);
+      return {
+        recordId: r.id,
+        name,
+        status: r.status,
+        place,
+        detail,
+        createdAt: r.createdAt,
+        summary: parts.join(' · ') || r.segmentTranscript.slice(0, 80)
+      };
+    });
+    extractorUsed = session?.extractorUsed || 'rules';
+    actions.push({
+      type: 'voice_search',
+      status: 'completed',
+      description: `Found ${searchResultItems.length} visit record(s) matching "${voiceSearchQuery}".`
+    });
+    immediateReplyOverride =
+      searchResultItems.length === 0
+        ? `No saved visits found matching "${voiceSearchQuery}".`
+        : `Found ${searchResultItems.length} saved visit${searchResultItems.length === 1 ? '' : 's'} for "${voiceSearchQuery}": ${searchResultItems
+            .slice(0, 3)
+            .map((m) => `${m.name} (${m.status}${m.place ? `, ${m.place}` : ''}${m.detail ? `, ${m.detail}` : ''})`)
+            .join('; ')}.`;
+    forceStayInConversation = true;
   } else if (skipOrLater && existingRecords.length > 0) {
     extractorUsed = session?.extractorUsed || 'rules';
     if (skipOrLater === 'later') {
@@ -772,7 +839,7 @@ export async function processAssistantTurn(
   ];
 
   const answeredQuestions = [...(session?.answeredQuestions || [])];
-  if (session?.currentQuestion && !isHisaabRequest && !isDueListRequest && !isCorrectionRequest) {
+  if (session?.currentQuestion && !isHisaabRequest && !isDueListRequest && !voiceSearchQuery && !isCorrectionRequest) {
     answeredQuestions.push({ question: session.currentQuestion, answer: cleanMsg });
   }
   const askedQuestions = [...(session?.askedQuestions || [])];
@@ -1046,7 +1113,8 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
     actions,
     readbackText,
     missingPrompts: allMissingPrompts.slice(0, 4),
-    dueList: dueListItems
+    dueList: dueListItems,
+    searchResults: searchResultItems
   };
 
   return {
@@ -1061,6 +1129,7 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
     reconciliation,
     summary,
     dueList: dueListItems,
+    searchResults: searchResultItems,
     providerUsed,
     extractorUsed,
     providerDetail,

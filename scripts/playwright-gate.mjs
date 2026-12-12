@@ -163,6 +163,16 @@ async function main() {
       result.checks.voiceDueList = 'PASS';
     }
 
+    if (extras.has('voicesearch')) {
+      const cSearch = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
+      await chatInput.fill("show Savita's visits");
+      await sendBtn.click();
+      const sJson = await (await cSearch).json();
+      assert(Array.isArray(sJson.searchResults) && sJson.searchResults.some((x) => /Savita/i.test(x.name)), 'Voice search missed Savita');
+      await page.getByTestId('voice-search-card').waitFor({ state: 'visible', timeout: 5000 });
+      result.checks.voiceSearch = 'PASS';
+    }
+
     if (extras.has('commands')) {
       const cSlow = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
       await chatInput.fill('slower');

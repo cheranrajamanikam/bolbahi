@@ -836,6 +836,35 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onSessionReady, 
                   </div>
                 )}
 
+                {m.searchResults && (
+                  <div
+                    data-testid="voice-search-card"
+                    style={{
+                      marginTop: 8,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      backgroundColor: 'var(--glass-bg)',
+                      border: '1px solid var(--glass-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6
+                    }}
+                  >
+                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      Saved Visits Found ({m.searchResults.length})
+                    </div>
+                    {m.searchResults.length === 0 ? (
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>No matching visits found.</div>
+                    ) : (
+                      m.searchResults.map((sr) => (
+                        <div key={sr.recordId} style={{ fontSize: '0.82rem', paddingBottom: 4, borderBottom: '1px solid var(--border-subtle)' }}>
+                          <strong>{sr.name}</strong> <span className="badge badge-neutral" style={{ fontSize: '0.68rem' }}>{sr.status}</span> — {sr.summary}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
                 {m.actions && m.actions.length > 0 && (
                   <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {m.actions.map((a, idx) => (

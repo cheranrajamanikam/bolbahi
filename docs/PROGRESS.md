@@ -18,9 +18,9 @@
 | 10 | Real Pipeline Evaluation (`~10` debriefs -> `docs/EVAL_RESULTS.md`) | QUICK WIN | **PASS** | `node scripts/run-real-eval.mjs` (REAL Gemini): `10/10` visits, `55/55` (100%) fields, `1` invented (`"Mahila"`), med `1114ms`, worst `2016ms` | `eval/real-pipeline-bench.json`, `scripts/run-real-eval.mjs`, `docs/EVAL_RESULTS.md` | Honest weak spot documented: generic `"mahila"` mapped as name when unnamed |
 | 11 | Supervisor Dashboard | EXTENDED | **PASS** | `79/79` unit (`v2-workflows.test.ts` #21), `playwright-gate` (`supervisorRoleGate=PASS`, 0 errors) | `core/types.ts`, `storage.ts`, `postgres-store.ts`, `routes/api.ts`, `SupervisorScreen.tsx`, `Navbar.tsx`, `App.tsx` | Role-gated (403 ASHA/default, 200 Supervisor/ANM); confirmed records only + per-worker bar chart |
 | 12 | Role Templates (`ASHA`/`ANM`/`Anganwadi`) | EXTENDED | **PASS** | `80/80` unit (`web.test.ts` #9), `playwright-gate` (`roleTemplates=PASS`, 0 errors) | `preferences.ts`, `ReviewScreen.tsx`, `SettingsScreen.tsx`, `web.test.ts` | Config-driven selector (`ASHA` default) mapped strictly to real register fields |
-| 13 | Append-Only Record History | EXTENDED | **IN PROGRESS** | — | — | Who/what/when log viewable in Review |
-| 14 | Voice Search (`show Sunita's visits`) | EXTENDED | **PENDING** | — | — | Deterministic DB search spoken & shown |
-| 15 | Area Summary (Village/Location counts) | EXTENDED | **PENDING** | — | — | Saved-record village counts |
+| 13 | Append-Only Record History | EXTENDED | **PASS** | `81/81` unit (`v2-workflows.test.ts` #22), `playwright-gate` (`recordHistory=PASS`, 0 errors) | `storage.ts`, `postgres-store.ts`, `routes/api.ts`, `web/api.ts`, `ReviewScreen.tsx` | Chronological append-only `audit_logs` + `corrections` timeline in Review |
+| 14 | Voice Search (`show Sunita's visits`) | EXTENDED | **PASS** | `82/82` unit (`v2-workflows.test.ts` #23), `playwright-gate` (`voiceSearch=PASS`, 0 errors) | `core/types.ts`, `assistant-service.ts`, `web/api.ts`, `SpeakScreen.tsx` | Deterministic DB search spoken & shown; zero phantom visits |
+| 15 | Area Summary (Village/Location counts) | EXTENDED | **IN PROGRESS** | — | — | Saved-record village counts in Register & Aaj Ka Hisaab |
 | 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **PENDING** | — | — | Switch among supported languages by voice |
 | 17 | Big-Button Low-Text Mode | EXTENDED | **PENDING** | — | — | Larger targets & concise icons |
 | 18 | Mutable Sound Cues | EXTENDED | **PENDING** | — | — | Listening/saved tones never overlapping TTS |
