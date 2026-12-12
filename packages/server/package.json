@@ -4,7 +4,7 @@
   "type": "module",
   "main": "./dist/index.js",
   "scripts": {
-    "build": "tsc && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync('dist/db/migrations',{recursive:true});for(const f of fs.readdirSync('src/db/migrations'))fs.copyFileSync(p.join('src/db/migrations',f),p.join('dist/db/migrations',f));\"",
+    "build": "tsc && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync('dist/db/migrations',{recursive:true});for(const f of fs.readdirSync('src/db/migrations'))fs.copyFileSync(p.join('src/db/migrations',f),p.join('dist/db/migrations',f));if(fs.existsSync('assets/fonts')){fs.mkdirSync('dist/assets/fonts',{recursive:true});for(const f of fs.readdirSync('assets/fonts'))fs.copyFileSync(p.join('assets/fonts',f),p.join('dist/assets/fonts',f));}\"",
     "start": "node dist/index.js",
     "dev": "tsc && concurrently -k -n tsc,srv \"tsc -w --preserveWatchOutput\" \"node --watch dist/index.js\"",
     "test": "vitest run",
@@ -12,10 +12,12 @@
   },
   "dependencies": {
     "@bolbahi/core": "*",
+    "@types/pdfkit": "^0.17.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "zod": "^3.24.1"
   },

@@ -219,6 +219,17 @@ async function main() {
     await page.waitForTimeout(500);
     const confText = await page.locator('main').innerText();
     assert(!/Radha/i.test(confText) || !/Meena/i.test(confText), 'Unconfirmed draft leaked into Officially Confirmed view');
+    if (extras.has('export')) {
+      const pdfResPromise = page.waitForResponse((r) => r.url().includes('/api/export.pdf?view=confirmed') && r.status() === 200, { timeout: 15000 });
+      await page.getByTestId('export-pdf-btn').click();
+      const pdfRes = await pdfResPromise;
+      const buf = await pdfRes.body();
+      assert(buf.slice(0, 5).toString() === '%PDF-', 'Export PDF did not return valid %PDF binary');
+      const csvResPromise = page.waitForResponse((r) => r.url().includes('/api/export.csv?view=confirmed') && r.status() === 200, { timeout: 15000 });
+      await page.getByTestId('export-csv-btn').click();
+      await csvResPromise;
+      result.checks.exportPdfCsv = 'PASS';
+    }
     result.checks.registerOfficialSeparation = 'PASS';
 
     // Aaj Ka Hisaab

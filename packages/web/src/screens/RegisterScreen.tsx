@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Language, translations } from '../i18n';
 import {
   downloadExportCsv,
+  downloadExportPdf,
   listRecords,
   confirmRecordApi,
   patchRecord
@@ -135,6 +136,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     }
   };
 
+  const handleExportPdf = async () => {
+    setErrorMsg(null);
+    try {
+      await downloadExportPdf(undefined, viewTab);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'PDF export failed');
+    }
+  };
+
   return (
     <div className="page-container">
       {/* Header */}
@@ -150,13 +160,17 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
         </div>
 
         <div className="no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button onClick={() => window.print()} className="btn-secondary">
+          <button onClick={() => window.print()} className="btn-secondary" style={{ minHeight: 44 }}>
             <Printer size={16} />
             {t.printView}
           </button>
-          <button onClick={handleExportCsv} className="btn-primary">
+          <button onClick={handleExportCsv} data-testid="export-csv-btn" className="btn-secondary" style={{ minHeight: 44 }}>
             <Download size={16} />
-            Export {viewTab === 'confirmed' ? 'Confirmed' : 'All'} CSV
+            Export {viewTab === 'confirmed' ? 'Officially Confirmed' : 'All (incl. Drafts)'} CSV
+          </button>
+          <button onClick={handleExportPdf} data-testid="export-pdf-btn" className="btn-primary" style={{ minHeight: 44 }}>
+            <Download size={16} />
+            Export {viewTab === 'confirmed' ? 'Officially Confirmed' : 'All (incl. Drafts)'} PDF
           </button>
         </div>
       </div>

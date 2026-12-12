@@ -554,4 +554,43 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(undoConfirmed.body.reply.text).toMatch(/confirmed records are protected/i);
     expect(undoConfirmed.body.records[0].status).toBe('confirmed');
   });
+
+  it('19. Register PDF & CSV exports separate All vs Officially Confirmed and embed NotoSansDevanagari for Hindi (Feature 8)', async () => {
+    const res = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'सुनीता के घर गए 7 महीने गर्भवती है कल्याणपुर गांव में।',
+        language: 'hi',
+        consentGiven: true
+      });
+    expect(res.status).toBe(201);
+    const recId = res.body.records[0].id;
+
+    // Draft is included in view=all PDF, excluded in view=confirmed PDF
+    const allPdf = await request(app)
+      .get('/api/export.pdf?view=all')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(allPdf.status).toBe(200);
+    expect(allPdf.headers['content-type']).toContain('application/pdf');
+    expect(allPdf.headers['x-bolbahi-view-label']).toContain('All Records');
+    const allBuf = Buffer.from(allPdf.body);
+    expect(allBuf.slice(0, 5).toString()).toBe('%PDF-');
+    expect(allBuf.includes('NotoSansDevanagari')).toBe(true);
+
+    const confPdfBefore = await request(app)
+      .get('/api/export.pdf?view=confirmed')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(confPdfBefore.status).toBe(200);
+    expect(confPdfBefore.headers['x-bolbahi-view-label']).toContain('Officially Confirmed');
+
+    await request(app).post(`/api/records/${recId}/confirm`).set('x-bolbahi-access-code', accessCode);
+
+    const confPdfAfter = await request(app)
+      .get('/api/export.pdf?view=confirmed')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(confPdfAfter.status).toBe(200);
+    const afterBuf = Buffer.from(confPdfAfter.body);
+    expect(afterBuf.length).toBeGreaterThan(Buffer.from(confPdfBefore.body).length);
+  });
 });

@@ -573,6 +573,46 @@ export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 
   URL.revokeObjectURL(objectUrl);
 }
 
+export async function downloadExportPdf(sessionId?: string, view: 'all' | 'confirmed' = 'confirmed'): Promise<void> {
+  const q = new URLSearchParams();
+  if (sessionId) q.set('sessionId', sessionId);
+  q.set('view', view);
+  const res = await apiFetch(`/export.pdf?${q.toString()}`);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new ApiError(errText || `PDF export failed (HTTP ${res.status})`, res.status);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `bolbahi_${view}_register.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+export async function downloadAajKaHisaabPdf(hideNames: boolean, date?: string): Promise<void> {
+  const q = new URLSearchParams();
+  if (hideNames) q.set('hideNames', 'true');
+  if (date) q.set('date', date);
+  const res = await apiFetch(`/aaj-ka-hisaab.pdf?${q.toString()}`);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new ApiError(errText || `Aaj Ka Hisaab PDF export failed (HTTP ${res.status})`, res.status);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `bolbahi_aaj_ka_hisaab${date ? `_${date}` : ''}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 // ==========================================
 // MEMORY (PGVECTOR)
 // ==========================================

@@ -22,6 +22,7 @@ import { SarvamTTSService } from '../tts-service.js';
 import { LLMService } from '../llm-service.js';
 import { EmbeddingService } from '../embedding-service.js';
 import { MemoryService } from '../memory-service.js';
+import { renderHisaabPdf, renderRegisterPdf } from '../pdf-export.js';
 import {
   extractWorkerId,
   hashPin,
@@ -1276,7 +1277,8 @@ export function createApiRouter(
   router.get('/export.csv', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
-    const view = typeof req.query.view === 'string' ? req.query.view : 'confirmed';
+    const view = req.query.view === 'all' ? 'all' : 'confirmed';
+    const scopeLabel = view === 'all' ? 'All Records (Includes Drafts)' : 'Officially Confirmed Only';
     let records = await store.listAllRecords(workerId);
 
     if (view !== 'all') {
@@ -1287,7 +1289,7 @@ export function createApiRouter(
     }
 
     const headers = [
-      'Record ID', 'Session ID', 'Status', 'Confirmed At', 'Beneficiary Name', 'Type',
+      'Export Scope', 'Record ID', 'Session ID', 'Status', 'Confirmed At', 'Beneficiary Name', 'Type',
       'Location', 'Gestation', 'Age', 'Symptoms', 'Danger Signs',
       'Vaccinations Given', 'Vaccinations Planned', 'Follow Up', 'Evidence Quotes'
     ];
@@ -1313,7 +1315,7 @@ export function createApiRouter(
 
       const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
       return [
-        escapeCsv(r.id), escapeCsv(r.sessionId), escapeCsv(r.status), escapeCsv(r.confirmedAt || ''),
+        escapeCsv(scopeLabel), escapeCsv(r.id), escapeCsv(r.sessionId), escapeCsv(r.status), escapeCsv(r.confirmedAt || ''),
         escapeCsv(name), escapeCsv(type), escapeCsv(place), escapeCsv(gest), escapeCsv(age),
         escapeCsv(syms), escapeCsv(flags), escapeCsv(vaxGiven), escapeCsv(vaxPlanned),
         escapeCsv(fu), escapeCsv(quotes.join(' | '))
@@ -1321,8 +1323,88 @@ export function createApiRouter(
     });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('X-Bolbahi-View-Label', scopeLabel);
     res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register.csv"`);
-    res.send([headers.join(','), ...rows].join('\n'));
+    res.send('\uFEFF' + [headers.join(','), ...rows].join('\n'));
+  });
+
+  router.get('/export.pdf', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+    const view: 'all' | 'confirmed' = req.query.view === 'all' ? 'all' : 'confirmed';
+    const scopeLabel = view === 'all' ? 'All Records (Includes Drafts)' : 'Officially Confirmed Only';
+    let records = await store.listAllRecords(workerId);
+    if (view !== 'all') {
+      records = records.filter((r) => r.status === 'confirmed');
+    }
+    if (sessionId) {
+      records = records.filter((r) => r.sessionId === sessionId);
+    }
+    const pdfBuf = await renderRegisterPdf({
+      records,
+      view,
+      generatedAtIso: toIstDateString()
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Bolbahi-View-Label', scopeLabel);
+    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register.pdf"`);
+    res.send(pdfBuf);
+  });
+
+  router.get('/aaj-ka-hisaab.pdf', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const hideNames = req.query.hideNames === 'true' || req.query.hideNames === '1';
+    const targetDate = typeof req.query.date === 'string' && req.query.date.trim()
+      ? req.query.date.trim()
+      : toIstDateString();
+    const [allRecords, allSessions, allFollowUps] = await Promise.all([
+      store.listAllRecords(workerId),
+      store.listSessions(workerId),
+      store.listFollowUps(workerId)
+    ]);
+    const todayRecords = allRecords.filter((r) => !r.createdAt || toIstDateString(r.createdAt) === targetDate);
+    const todaySessions = allSessions.filter((s) => !s.createdAt || toIstDateString(s.createdAt) === targetDate);
+    const summedMentions = todaySessions.reduce((acc, s) => acc + (s.visitsMentioned || 0), 0);
+    const visitsMentioned = summedMentions > 0 ? Math.max(summedMentions, todayRecords.length) : todayRecords.length;
+    const confirmedCount = todayRecords.filter((r) => r.status === 'confirmed').length;
+    const incompleteCount = todayRecords.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
+    const awaitingReviewCount = todayRecords.filter((r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation').length;
+    const followUps = allFollowUps.filter((f) => f.status !== 'completed');
+
+    const beneficiarySummaries = todayRecords.map((r, idx) => {
+      const name = r.fields.name?.value || `Unnamed Entry ${idx + 1}`;
+      const typeLabel = r.fields.beneficiaryType?.value?.replace('_', ' ') || 'visit';
+      const detail = r.fields.gestation?.value.raw || r.fields.age?.value.raw;
+      const place = r.fields.place?.value;
+      const parts = [typeLabel, detail, place ? `Village: ${place}` : undefined].filter(Boolean);
+      const fu = r.fields.followUp?.value.text ? `Follow-up: ${r.fields.followUp.value.text}` : undefined;
+      return {
+        name,
+        status: r.status,
+        summary: [...parts, fu].filter(Boolean).join(' · ')
+      };
+    });
+
+    const deterministicSummaryObj = generateDayCloseSummary(todaySessions[0]?.id || 'today', todayRecords, visitsMentioned);
+    const summaryText = hideNames
+      ? `Aaj Ka Hisaab (${targetDate}): ${visitsMentioned} visits mentioned, ${todayRecords.length} saved (${confirmedCount} confirmed, ${awaitingReviewCount} awaiting review, ${incompleteCount} incomplete drafts), ${followUps.length} pending follow-ups. Beneficiary names hidden per privacy toggle.`
+      : deterministicSummaryObj.spokenSummaryText;
+
+    const pdfBuf = await renderHisaabPdf({
+      date: targetDate,
+      summaryText,
+      visitsMentioned,
+      totalVisitEntries: todayRecords.length,
+      confirmedCount,
+      incompleteCount,
+      awaitingReviewCount,
+      pendingFollowUpsCount: followUps.length,
+      beneficiarySummaries,
+      hideNames
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_aaj_ka_hisaab_${targetDate}.pdf"`);
+    res.send(pdfBuf);
   });
 
   // ==========================================
