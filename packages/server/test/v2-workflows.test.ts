@@ -616,4 +616,53 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(fullRes.status).toBe(200);
     expect(Buffer.from(fullRes.body).slice(0, 5).toString()).toBe('%PDF-');
   });
+
+  it('21. Supervisor Dashboard is role-gated (403 ASHA, 200 Supervisor) and reports confirmed records only (Feature 11)', async () => {
+    const ashaReg = await request(app)
+      .post('/api/auth/register')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ name: 'Asha One', phone: '9800000101', role: 'ASHA', preferredLanguage: 'hi', pin: '1234' });
+    expect(ashaReg.status).toBe(201);
+    const ashaToken = ashaReg.body.token;
+
+    const supReg = await request(app)
+      .post('/api/auth/register')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ name: 'Supervisor One', phone: '9800000102', role: 'Supervisor', preferredLanguage: 'en', pin: '1234' });
+    expect(supReg.status).toBe(201);
+    const supToken = supReg.body.token;
+
+    // ASHA denied 403
+    const denied = await request(app)
+      .get('/api/supervisor/overview')
+      .set('x-bolbahi-access-code', accessCode)
+      .set('x-worker-token', ashaToken);
+    expect(denied.status).toBe(403);
+
+    // Seed 2 visits under ASHA: confirm 1, leave 1 draft
+    const s = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .set('x-worker-token', ashaToken)
+      .send({
+        transcript: 'pehla ghar Sunita ke yahan gaye 7 mahine ki garbhwati hai kalyanpur gaon mein. phir doosra visit Meena ke ghar tha rampur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    const recConfirmedId = s.body.records[0].id;
+    await request(app)
+      .post(`/api/records/${recConfirmedId}/confirm`)
+      .set('x-bolbahi-access-code', accessCode)
+      .set('x-worker-token', ashaToken);
+
+    const ok = await request(app)
+      .get('/api/supervisor/overview')
+      .set('x-bolbahi-access-code', accessCode)
+      .set('x-worker-token', supToken);
+    expect(ok.status).toBe(200);
+    expect(ok.body.confirmedOnly).toBe(true);
+    expect(ok.body.totalConfirmed).toBe(1);
+    expect(ok.body.pendingReviewsCount).toBe(1);
+    expect(ok.body.perWorker.some((w: any) => w.workerName === 'Asha One' && w.totalConfirmed === 1)).toBe(true);
+  });
 });

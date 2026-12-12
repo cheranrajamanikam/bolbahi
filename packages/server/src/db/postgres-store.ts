@@ -284,6 +284,11 @@ export class PostgresDataStore implements IDataStore {
     return this.mapWorker(res.rows[0]);
   }
 
+  public async listWorkers(): Promise<StoredWorker[]> {
+    const res = await this.pool.query('SELECT * FROM workers ORDER BY created_at DESC');
+    return res.rows.map((r: any) => this.mapWorker(r));
+  }
+
   public async saveFollowUp(item: FollowUpItem): Promise<void> {
     const id = item.id || `fu_${item.recordId}`;
     await this.pool.query(

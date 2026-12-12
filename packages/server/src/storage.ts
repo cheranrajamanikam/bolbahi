@@ -43,6 +43,7 @@ export interface IDataStore {
   createWorker(worker: StoredWorker): Promise<void>;
   getWorkerByPhone(phone: string): Promise<StoredWorker | null>;
   getWorkerById(id: string): Promise<StoredWorker | null>;
+  listWorkers?(): Promise<StoredWorker[]>;
 
   // Follow-ups
   saveFollowUp(item: FollowUpItem): Promise<void>;
@@ -290,6 +291,10 @@ export class JsonFileDataStore implements IDataStore {
     return list.find((w) => w.id === id) || null;
   }
 
+  public async listWorkers(): Promise<StoredWorker[]> {
+    return this.readJson<StoredWorker[]>(this.workersFile);
+  }
+
   public async saveFollowUp(item: FollowUpItem): Promise<void> {
     const list = this.readJson<FollowUpItem[]>(this.followupsFile);
     const id = item.id || `fu_${item.recordId}`;
@@ -404,6 +409,7 @@ export class UnavailableDataStore implements IDataStore {
   public async createWorker(): Promise<void> { this.fail(); }
   public async getWorkerByPhone(): Promise<StoredWorker | null> { this.fail(); }
   public async getWorkerById(): Promise<StoredWorker | null> { this.fail(); }
+  public async listWorkers(): Promise<StoredWorker[]> { this.fail(); }
   public async saveFollowUp(): Promise<void> { this.fail(); }
   public async listFollowUps(): Promise<FollowUpItem[]> { this.fail(); }
   public async completeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }

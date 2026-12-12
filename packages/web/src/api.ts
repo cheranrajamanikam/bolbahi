@@ -554,6 +554,48 @@ export function getExportCsvUrl(sessionId?: string, view: 'confirmed' | 'all' = 
   return url.toString();
 }
 
+export interface SupervisorOverview {
+  date: string;
+  confirmedOnly: true;
+  role: string;
+  confirmedVisitsToday: number;
+  totalConfirmed: number;
+  pendingReviewsCount: number;
+  overdueFollowUpsCount: number;
+  overdueFollowUps: Array<{
+    id: string;
+    recordId: string;
+    workerId: string;
+    beneficiaryName: string;
+    dueDateIso?: string;
+    dueText: string;
+    note: string;
+  }>;
+  perWorker: Array<{
+    workerId: string;
+    workerName: string;
+    role: string;
+    confirmedToday: number;
+    totalConfirmed: number;
+    pendingReviews: number;
+  }>;
+  areaCounts: Array<{ area: string; confirmedCount: number }>;
+}
+
+export async function getSupervisorOverview(): Promise<
+  { ok: true; data: SupervisorOverview } | { ok: false; forbidden: boolean; message: string }
+> {
+  const res = await apiFetch('/supervisor/overview');
+  if (res.status === 403) {
+    const body = await res.json().catch(() => ({}));
+    return { ok: false, forbidden: true, message: body?.error?.message || 'Supervisor or ANM sign-in required.' };
+  }
+  if (!res.ok) {
+    return { ok: false, forbidden: false, message: `Could not load supervisor overview (HTTP ${res.status})` };
+  }
+  return { ok: true, data: await safeJson<SupervisorOverview>(res) };
+}
+
 export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed'): Promise<void> {
   const q = new URLSearchParams({ view });
   if (sessionId) q.set('sessionId', sessionId);

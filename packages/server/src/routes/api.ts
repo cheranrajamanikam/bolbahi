@@ -326,7 +326,7 @@ export function createApiRouter(
   const registerSchema = z.object({
     name: z.string().min(2).max(80),
     phone: z.string().min(8).max(15),
-    role: z.enum(['ASHA', 'ANM', 'Anganwadi']).default('ASHA'),
+    role: z.enum(['ASHA', 'ANM', 'Anganwadi', 'Supervisor']).default('ASHA'),
     village: z.string().max(100).optional(),
     preferredLanguage: z.enum(['hi', 'kn', 'ta', 'te', 'ml', 'en', 'hinglish']).default('hi'),
     pin: z.string().min(4).max(20)
@@ -1267,6 +1267,93 @@ export function createApiRouter(
       beneficiarySummaries,
       deterministicDailySummary: deterministicSummaryObj.spokenSummaryText,
       records: todayRecords
+    });
+  });
+
+  router.get('/supervisor/overview', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const worker = workerId !== 'default' ? await store.getWorkerById(workerId) : null;
+    if (!worker || (worker.role !== 'Supervisor' && worker.role !== 'ANM')) {
+      return res.status(403).json({
+        error: {
+          code: 'SUPERVISOR_REQUIRED',
+          message: 'Supervisor or ANM account sign-in is required to view supervisor analytics.'
+        }
+      });
+    }
+
+    const todayIso = toIstDateString();
+    const [allRecords, allFollowUps, workers] = await Promise.all([
+      store.listAllRecords(),
+      store.listFollowUps(),
+      store.listWorkers ? store.listWorkers() : Promise.resolve([])
+    ]);
+
+    const confirmedRecords = allRecords.filter((r) => r.status === 'confirmed');
+    const confirmedRecIds = new Set(confirmedRecords.map((r) => r.id));
+    const confirmedVisitsToday = confirmedRecords.filter((r) => !r.createdAt || toIstDateString(r.createdAt) === todayIso).length;
+    const pendingReviewsCount = allRecords.filter((r) => r.status !== 'confirmed').length;
+
+    const overdueConfirmedFollowUps = allFollowUps
+      .filter((f) =>
+        f.status !== 'completed' &&
+        confirmedRecIds.has(f.recordId) &&
+        Boolean(f.dueDateIso && f.dueDateIso < todayIso)
+      )
+      .map((f) => ({
+        id: f.id || f.recordId,
+        recordId: f.recordId,
+        workerId: f.workerId || 'default',
+        beneficiaryName: f.beneficiaryName,
+        dueDateIso: f.dueDateIso,
+        dueText: f.dueText,
+        note: f.note
+      }));
+
+    const workerMeta = new Map(workers.map((w) => [w.id, w]));
+    const workerBuckets = new Map<string, { workerId: string; workerName: string; role: string; confirmedToday: number; totalConfirmed: number; pendingReviews: number }>();
+
+    for (const r of allRecords) {
+      const wid = r.workerId || 'default';
+      const meta = workerMeta.get(wid);
+      const bucket = workerBuckets.get(wid) || {
+        workerId: wid,
+        workerName: meta?.name || (wid === 'default' ? 'Default Workspace' : wid),
+        role: meta?.role || 'ASHA',
+        confirmedToday: 0,
+        totalConfirmed: 0,
+        pendingReviews: 0
+      };
+      if (r.status === 'confirmed') {
+        bucket.totalConfirmed++;
+        if (!r.createdAt || toIstDateString(r.createdAt) === todayIso) {
+          bucket.confirmedToday++;
+        }
+      } else {
+        bucket.pendingReviews++;
+      }
+      workerBuckets.set(wid, bucket);
+    }
+
+    const areaMap = new Map<string, number>();
+    for (const r of confirmedRecords) {
+      const area = r.fields.place?.value?.trim() || 'Unspecified Village';
+      areaMap.set(area, (areaMap.get(area) || 0) + 1);
+    }
+
+    res.json({
+      date: todayIso,
+      confirmedOnly: true,
+      role: worker.role,
+      confirmedVisitsToday,
+      totalConfirmed: confirmedRecords.length,
+      pendingReviewsCount,
+      overdueFollowUpsCount: overdueConfirmedFollowUps.length,
+      overdueFollowUps: overdueConfirmedFollowUps,
+      perWorker: Array.from(workerBuckets.values()).sort((a, b) => b.totalConfirmed - a.totalConfirmed),
+      areaCounts: Array.from(areaMap.entries())
+        .map(([area, confirmedCount]) => ({ area, confirmedCount }))
+        .sort((a, b) => b.confirmedCount - a.confirmedCount)
     });
   });
 

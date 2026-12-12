@@ -220,7 +220,7 @@ export interface MemoryItem {
   similarityScore?: number;
 }
 
-export type WorkerRole = 'ASHA' | 'ANM' | 'Anganwadi';
+export type WorkerRole = 'ASHA' | 'ANM' | 'Anganwadi' | 'Supervisor';
 
 export interface WorkerProfile {
   id: string;

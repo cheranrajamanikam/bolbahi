@@ -306,6 +306,12 @@ async function main() {
       result.checks.timeSavedCounter = 'PASS';
     }
 
+    if (extras.has('supervisor')) {
+      await page.locator('[data-nav="supervisor"]').click();
+      await page.getByTestId('supervisor-role-gate').waitFor({ state: 'visible', timeout: 5000 });
+      result.checks.supervisorRoleGate = 'PASS';
+    }
+
     // Cleanup test worker data
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
   } finally {

@@ -11,6 +11,7 @@ import { AccuracyScreen } from './screens/AccuracyScreen';
 import { HealthDashboardScreen } from './screens/HealthDashboardScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
+import { SupervisorScreen } from './screens/SupervisorScreen';
 import {
   BeneficiaryRecord,
   DayCloseSummary,
@@ -256,6 +257,7 @@ export const App: React.FC = () => {
     { id: 'review', label: t.navReview, icon: ClipboardCheck, badge: pendingReviewCount || undefined, section: 'main' },
     { id: 'summary', label: t.navDashboard, icon: BarChart3, section: 'main' },
     { id: 'register', label: t.navRegister, icon: BookOpen, section: 'main' },
+    { id: 'supervisor', label: 'Supervisor', icon: UserCheck, section: 'workspace' },
     { id: 'memory', label: t.navMemory, icon: Database, section: 'workspace' },
     { id: 'accuracy', label: t.navAccuracy, icon: ShieldAlert, section: 'workspace' },
     { id: 'health', label: 'API Health', icon: Wifi, section: 'workspace' },
@@ -774,6 +776,13 @@ export const App: React.FC = () => {
           />
         )}
 
+        {currentScreen === 'supervisor' && (
+          <SupervisorScreen
+            worker={worker}
+            onOpenAuthModal={() => setShowNavbarAuthModal(true)}
+          />
+        )}
+
         {currentScreen === 'memory' && (
           <MemoryScreen lang={lang} onDataReset={handleDataReset} />
         )}
@@ -910,6 +919,7 @@ export const App: React.FC = () => {
                             <option value="ASHA">ASHA Worker</option>
                             <option value="ANM">ANM</option>
                             <option value="Anganwadi">Anganwadi Worker</option>
+                            <option value="Supervisor">Supervisor / Block Coordinator</option>
                           </select>
                         </div>
                         <div>

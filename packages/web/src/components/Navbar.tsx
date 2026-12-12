@@ -22,7 +22,7 @@ import {
   LogOut
 } from 'lucide-react';
 
-export type Screen = 'dashboard' | 'speak' | 'review' | 'summary' | 'register' | 'memory' | 'accuracy' | 'health';
+export type Screen = 'dashboard' | 'speak' | 'review' | 'summary' | 'register' | 'supervisor' | 'memory' | 'accuracy' | 'health';
 
 interface NavbarProps {
   currentScreen: Screen;
