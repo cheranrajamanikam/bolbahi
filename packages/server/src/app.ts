@@ -49,7 +49,7 @@ export function createApp(
 
   const embeddingService = services?.embeddingService || new EmbeddingService();
   const apiServices: ApiServices = {
-    ttsService: services?.ttsService || new SarvamTTSService(process.env.SARVAM_API_KEY),
+    ttsService: services?.ttsService || new SarvamTTSService(process.env.SARVAM_API_KEY, process.env.OPENAI_API_KEY),
     llmService: services?.llmService || new LLMService(),
     embeddingService,
     memoryService: services?.memoryService || new MemoryService(store, embeddingService)

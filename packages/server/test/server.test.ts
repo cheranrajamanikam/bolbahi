@@ -223,4 +223,39 @@ describe('Bolbahi Server API Suite', () => {
     expect(sugRes.body.suggestions.length).toBeGreaterThan(0);
     expect(sugRes.body.statusMessage).toBeDefined();
   });
+
+  it('9. MOCKED unit: STT and TTS fall back cleanly to OpenAI when Sarvam returns HTTP 402', async () => {
+    const { SarvamSTTProvider } = await import('../src/stt-service.js');
+    const { SarvamTTSService } = await import('../src/tts-service.js');
+    const origFetch = global.fetch;
+    global.fetch = (async (url: any) => {
+      const target = String(url);
+      if (target.includes('sarvam.ai')) {
+        return new Response(JSON.stringify({ error: { message: 'No credits available.' } }), { status: 402 });
+      }
+      if (target.includes('openai.com/v1/audio/transcriptions')) {
+        return new Response(JSON.stringify({ text: 'First visit Sunita in Rampur.' }), { status: 200 });
+      }
+      if (target.includes('openai.com/v1/audio/speech')) {
+        return new Response(Buffer.from('RIFFdemoWAVEaudio'), { status: 200, headers: { 'content-type': 'audio/wav' } });
+      }
+      return new Response('not found', { status: 404 });
+    }) as any;
+
+    try {
+      const stt = new SarvamSTTProvider('sarvam-key', 'openai-key');
+      const sttOut = await stt.transcribeChunk(Buffer.from('RIFFtest'), 'audio/wav', 'hi-IN');
+      expect(sttOut.provider).toBe('openai');
+      expect(sttOut.transcript).toBe('First visit Sunita in Rampur.');
+      expect(sttOut.fallbackReason).toContain('HTTP 402');
+
+      const tts = new SarvamTTSService('sarvam-key', 'openai-key');
+      const ttsOut = await tts.synthesize({ text: 'Namaste', languageCode: 'hi-IN' });
+      expect(ttsOut.provider).toBe('openai');
+      expect(ttsOut.audioBase64).toBe(Buffer.from('RIFFdemoWAVEaudio').toString('base64'));
+      expect(ttsOut.fallbackReason).toContain('HTTP 402');
+    } finally {
+      global.fetch = origFetch;
+    }
+  });
 });

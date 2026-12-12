@@ -2,7 +2,7 @@
 
 - **Branch:** `feature/finale-build` (branched from `fix/finale-readiness` `c5d3677`; **zero** pushes to `main` or live Render)
 - **Database:** Isolated local WSL2 PostgreSQL + `pgvector` (`127.0.0.1:5432/bolbahi`)
-- **AI Stack Verified:** Gemini (`gemini-3.5-flash-lite` + `gemini-embedding-001` **HEALTHY**); Sarvam STT (`saaras:v3`) & TTS (`bulbul:v3`) verified REAL through Feature 15, then `DEGRADED (HTTP 402: No credits available.)` from Feature 16 onward.
+- **AI Stack Verified:** Gemini (`gemini-3.5-flash-lite` + `gemini-embedding-001` **HEALTHY**); OpenAI (`gpt-4o-mini` **HEALTHY**, plus `whisper-1` STT & `tts-1` WAV fallbacks **PASS (REAL)**); Sarvam STT (`saaras:v3`) & TTS (`bulbul:v3`) verified REAL through Feature 15, then `DEGRADED (HTTP 402: No credits available.)` (OpenAI Whisper/TTS fallback active).
 - **Default ASHA Demo Journey:** **PASS** (text/synthetic debrief -> 3-visit segmentation -> Postgres draft save -> verbal correction `Sunita -> Savita` -> Register `All` vs `Officially Confirmed` separation -> `Aaj Ka Hisaab` -> page reload persistence).
 
 ---
@@ -51,13 +51,13 @@
 |---|---|---|---|
 | `npm run typecheck` | Static (`tsc --noEmit`) | **PASS** | 0 errors across `@bolbahi/core`, `@bolbahi/server`, `@bolbahi/web` |
 | `npm run lint` | Static (`eslint`) | **PASS** | 0 errors (15 unused-var warnings) |
-| `npm test` | Mixed (in-memory/file unit + Express supertest) | **PASS (`87/87`)** | `core`: 34/34; `server`: 42/42; `web`: 11/11 |
+| `npm test` | Mixed (in-memory/file unit + Express supertest + MOCKED fetch fallback) | **PASS (`88/88`)** | `core`: 34/34; `server`: 43/43 (`server.test.ts` #9 verifies OpenAI STT/TTS fallback on Sarvam `402`); `web`: 11/11 |
 | `npm run eval` | Rules harness (42 synthetic transcripts) | **PASS** | Segmentation `95.2%`, Name Match `94.4%`, Danger Recall `91.4%`, Negation `100.0%`, p50 `0.63 ms`, p95 `2.66 ms` |
-| `npm run build` | Production build | **PASS** | `packages/web/dist/assets/index-B64dYfdt.js` (`408.06 kB`), `index-8XZ_EKfX.css` (`20.96 kB`), `server` + `core` `dist/` |
+| `npm run build` | Production build | **PASS** | `packages/web/dist/assets/index-ofyPCu56.js` (`408.14 kB`), `index-8XZ_EKfX.css` (`20.96 kB`), `server` + `core` `dist/` |
 | `npm audit --omit=dev` | Supply-chain check | **1 high (`zod <4.6.6`)** | Breaking upgrade (`zod@4.6.7`) intentionally not auto-forced; full `npm audit` reports 7 advisories (6 dev-only `vitest`/`vite`/`esbuild`/`tinypool`, 1 prod `zod`) |
-| Bundle Secret Scan (`packages/web/dist`) | Static scan vs `.env` values + key patterns | **PASS (`0` secrets)** | Scanned 6 built files against 5 `.env` secrets & regexes; only harmless UI doc label `BOLBAHI_ACCESS_CODE` found |
+| Bundle Secret Scan (`packages/web/dist`) | Static scan vs `.env` values + key patterns | **PASS (`0` secrets)** | Scanned 6 built files against 6 `.env` secrets (incl. `OPENAI_API_KEY`) & regexes; `secretHits: []` |
 | `scripts/final-acceptance-check.mjs` | **REAL** (Chrome + Express + Postgres + Gemini) | **PASS** | 6 native-script Unlock UIs (`hi/kn/ta/te/ml/en`); **7-language REAL Gemini extraction** (`en/hi/hinglish/kn/ta/te/ml`, native names extracted, paced against RPM 429); light/dark `data-theme` toggle; Mobile `390x844` overflow `<=390px` on Home/Speak/Review/Register; consent unchecked on load; 0 raw audio saved; drafts excluded from Official; 2-worker isolation (`cross-PATCH HTTP 403`); `0` console/page/5xx errors |
-| `scripts/playwright-gate.mjs` | **REAL** Gemini + Postgres (**STT `NOT VERIFIED`**) | **PASS** (with Sarvam caveated) | 23/24 checks **PASS** (3-visit debrief, correction, due list, voice search, lang switch, spoken commands, evidence, history, PDF/CSV export, All vs Official, area summary, share, Aaj Ka Hisaab, reload persist, reminders, time-saved, supervisor RBAC, low-text, cues, PWA queue, danger flags); `sarvamSttCapture`: **NOT VERIFIED (`HTTP 402: No credits available.`)** |
+| `scripts/playwright-gate.mjs` | **REAL** Gemini + OpenAI Audio + Postgres (Sarvam `402`) | **PASS** (Sarvam STT `NOT VERIFIED`; REAL audio capture via OpenAI Whisper) | 23/24 checks **PASS** plus **REAL audio synthesis (`tts-1`) & Chrome mic capture -> OpenAI `whisper-1` STT -> 3-visit extraction**; `sarvamSttCapture`: `NOT VERIFIED (HTTP 402: No credits available.; REAL audio capture PASS via OpenAI Whisper)` |
 
 ---
 

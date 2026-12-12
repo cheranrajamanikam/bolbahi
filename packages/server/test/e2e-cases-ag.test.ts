@@ -140,7 +140,7 @@ describe('Mandatory End-to-End Scenarios (Cases A–G)', () => {
       .set('x-bolbahi-access-code', accessCode)
       .send({ text: 'Namaste', languageCode: 'hi-IN' });
     expect(ttsRes.status).toBe(200);
-    expect(['sarvam', 'browser-fallback']).toContain(ttsRes.body.provider);
+    expect(['sarvam', 'openai', 'browser-fallback']).toContain(ttsRes.body.provider);
   });
 
   it('Case F (Persistence): survives worker login/logout and simulated backend restart', async () => {

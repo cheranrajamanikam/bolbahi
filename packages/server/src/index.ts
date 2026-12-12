@@ -52,20 +52,22 @@ async function bootstrap() {
   }
 
   const rawSarvamKey = process.env.SARVAM_API_KEY?.trim();
+  const rawOpenAiKey = process.env.OPENAI_API_KEY?.trim();
   const hasSarvamKey = Boolean(rawSarvamKey && !rawSarvamKey.includes('your_'));
-  const sttMode = (process.env.STT_PROVIDER || (hasSarvamKey ? 'sarvam' : 'mock')).toLowerCase();
+  const hasOpenAiKey = Boolean(rawOpenAiKey && !rawOpenAiKey.includes('your_'));
+  const sttMode = (process.env.STT_PROVIDER || (hasSarvamKey || hasOpenAiKey ? 'sarvam' : 'mock')).toLowerCase();
 
   let sttProvider: STTProvider;
-  if (sttMode === 'sarvam' && hasSarvamKey && rawSarvamKey) {
-    sttProvider = new SarvamSTTProvider(rawSarvamKey);
+  if (sttMode === 'sarvam' && (hasSarvamKey || hasOpenAiKey)) {
+    sttProvider = new SarvamSTTProvider(hasSarvamKey && rawSarvamKey ? rawSarvamKey : '', rawOpenAiKey);
   } else if (process.env.NODE_ENV === 'production' && sttMode === 'sarvam') {
     // In production, never silently fall back to MockSTTProvider
-    sttProvider = new SarvamSTTProvider('');
+    sttProvider = new SarvamSTTProvider('', rawOpenAiKey);
   } else {
     sttProvider = new MockSTTProvider();
   }
 
-  const ttsService = new SarvamTTSService(rawSarvamKey);
+  const ttsService = new SarvamTTSService(rawSarvamKey, rawOpenAiKey);
   const llmService = new LLMService();
   const embeddingService = new EmbeddingService();
   const memoryService = new MemoryService(store, embeddingService);

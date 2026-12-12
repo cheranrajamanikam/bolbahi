@@ -203,8 +203,8 @@ export async function speakSentenceQueue(
         return anyPlayed;
       }
 
-      if (res.provider === 'sarvam' && res.audioBase64) {
-        opts.onNotice?.('Sarvam TTS (bulbul)');
+      if ((res.provider === 'sarvam' || res.provider === 'openai') && res.audioBase64) {
+        opts.onNotice?.(res.provider === 'openai' ? 'OpenAI TTS (tts-1 fallback)' : 'Sarvam TTS (bulbul)');
         const status = await playSingleAudioBase64(
           res.audioBase64,
           res.mimeType || 'audio/wav',

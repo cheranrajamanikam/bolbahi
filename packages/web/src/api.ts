@@ -253,7 +253,7 @@ export async function synthesizeSpeech(
   languageCode: string = 'hi-IN',
   pace: number = 1.0,
   suppressAuthPrompt: boolean = false
-): Promise<{ audioBase64?: string; mimeType?: string; provider: 'sarvam' | 'browser-fallback'; fallbackReason?: string }> {
+): Promise<{ audioBase64?: string; mimeType?: string; provider: 'sarvam' | 'openai' | 'browser-fallback'; fallbackReason?: string }> {
   const res = await apiFetch(
     '/tts',
     {

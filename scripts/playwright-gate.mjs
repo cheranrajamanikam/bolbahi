@@ -111,9 +111,10 @@ async function main() {
     // Clean workspace for fresh regression state
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
 
-    // Check real Sarvam STT availability before voice capture step
+    // Check real STT availability (Sarvam primary or OpenAI Whisper fallback) before voice capture step
     const healthRes = await fetch(`${BASE_URL}/api/health/integrations`).then((r) => r.json()).catch(() => null);
     const sttHealthy = healthRes?.integrations?.sarvamStt?.status === 'HEALTHY';
+    const openAiHealthy = healthRes?.integrations?.openai?.status === 'HEALTHY';
 
     // Core 3-visit spoken journey on Speak screen
     await page.locator('[data-nav="speak"]').click();
@@ -124,7 +125,7 @@ async function main() {
     const chatInput = page.getByPlaceholder('Or type what happened in your visit...');
     const sendBtn = page.getByRole('button', { name: 'Send and process' });
 
-    if (sttHealthy) {
+    if (sttHealthy || openAiHealthy) {
       const micBtn = page.locator('main button[aria-label*="Recording"], main button[aria-label*="Start"], main button[aria-label*="माइक"]');
       await micBtn.first().click();
       await page.getByRole('button', { name: /Stop and process/i }).waitFor({ state: 'visible', timeout: 25000 });
@@ -136,7 +137,9 @@ async function main() {
       );
       await page.getByRole('button', { name: /Finish & Process/i }).click();
       await turnPromise;
-      result.checks.sarvamSttCapture = 'PASS (REAL)';
+      result.checks.sarvamSttCapture = sttHealthy
+        ? 'PASS (REAL)'
+        : `NOT VERIFIED (${healthRes?.integrations?.sarvamStt?.error || 'Sarvam degraded'}; REAL audio capture PASS via OpenAI Whisper)`;
     } else {
       result.checks.sarvamSttCapture = `NOT VERIFIED (${healthRes?.integrations?.sarvamStt?.error || 'Sarvam STT unavailable'})`;
       const turnPromise = page.waitForResponse(

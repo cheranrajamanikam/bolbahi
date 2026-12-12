@@ -193,10 +193,24 @@ export function createApiRouter(
         } else if (r.status === 401 || r.status === 403) {
           results.sarvamStt = { status: 'UNAVAILABLE', configured: true, latencyMs, error: 'Invalid Sarvam API key', checkedAt: now() };
         } else {
-          results.sarvamStt = { status: 'DEGRADED', configured: true, latencyMs, error: `HTTP ${r.status}: ${body?.error?.message || 'Check failed'}`, checkedAt: now() };
+          results.sarvamStt = {
+            status: 'DEGRADED',
+            configured: true,
+            latencyMs,
+            error: `HTTP ${r.status}: ${body?.error?.message || 'Check failed'}`,
+            detail: openaiRes.status === 'HEALTHY' ? 'OpenAI Whisper STT fallback active' : undefined,
+            checkedAt: now()
+          };
         }
       } catch (e: any) {
-        results.sarvamStt = { status: 'UNAVAILABLE', configured: true, latencyMs: Date.now() - t0, error: e.message, checkedAt: now() };
+        results.sarvamStt = {
+          status: 'UNAVAILABLE',
+          configured: true,
+          latencyMs: Date.now() - t0,
+          error: e.message,
+          detail: openaiRes.status === 'HEALTHY' ? 'OpenAI Whisper STT fallback active' : undefined,
+          checkedAt: now()
+        };
       }
     }
 
@@ -205,14 +219,16 @@ export function createApiRouter(
       results.sarvamTts = {
         status: 'NOT_CONFIGURED',
         configured: false,
-        detail: 'Using browser SpeechSynthesis fallback when supported.',
+        detail: openaiRes.status === 'HEALTHY'
+          ? 'OpenAI TTS (tts-1) fallback active; browser SpeechSynthesis backup.'
+          : 'Using browser SpeechSynthesis fallback when supported.',
         checkedAt: now()
       };
     } else {
       results.sarvamTts = {
         status: results.sarvamStt.status === 'HEALTHY' ? 'HEALTHY' : results.sarvamStt.status,
         configured: true,
-        detail: `Model: ${process.env.SARVAM_TTS_MODEL || 'bulbul:v3'}`,
+        detail: `Model: ${process.env.SARVAM_TTS_MODEL || 'bulbul:v3'}${openaiRes.status === 'HEALTHY' && results.sarvamStt.status !== 'HEALTHY' ? ' (OpenAI tts-1 fallback active)' : ''}`,
         checkedAt: now()
       };
     }
