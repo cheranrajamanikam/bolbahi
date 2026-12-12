@@ -45,6 +45,18 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [editingNameId, setEditingNameId] = useState<string | null>(null);
   const [editingNameVal, setEditingNameVal] = useState('');
+  const [pageTurn, setPageTurn] = useState<{ dir: 'none' | 'forward' | 'back'; key: number }>({ dir: 'none', key: 0 });
+
+  const switchViewTab = (next: 'all' | 'confirmed') => {
+    if (next === viewTab) return;
+    const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    setViewTab(next);
+    if (reducedMotion) {
+      setPageTurn({ dir: 'none', key: 0 });
+    } else {
+      setPageTurn((prev) => ({ dir: next === 'confirmed' ? 'forward' : 'back', key: prev.key + 1 }));
+    }
+  };
 
   const loadPersistedRecords = async () => {
     setLoading(true);
@@ -199,14 +211,14 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
-              onClick={() => setViewTab('all')}
+              onClick={() => switchViewTab('all')}
               className={viewTab === 'all' ? 'btn-blue' : 'btn-secondary'}
               style={{ minHeight: 40 }}
             >
               All Records ({allStoredRecords.length})
             </button>
             <button
-              onClick={() => setViewTab('confirmed')}
+              onClick={() => switchViewTab('confirmed')}
               className={viewTab === 'confirmed' ? 'btn-primary' : 'btn-secondary'}
               style={{ minHeight: 40 }}
             >
@@ -270,8 +282,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
         )}
       </div>
 
-      {/* Records Table */}
-      <div className="surface-card" style={{ padding: 0, overflow: 'hidden' }}>
+      {/* Records Table (3D Ledger Page-Turn Stage) */}
+      <div className="ledger-page-stage">
+        <div
+          key={`sheet-${pageTurn.key}`}
+          data-testid="register-ledger-sheet"
+          data-page-turn={pageTurn.dir}
+          className={`surface-card ledger-page-sheet${pageTurn.dir === 'forward' ? ' ledger-page-turn--forward' : pageTurn.dir === 'back' ? ' ledger-page-turn--back' : ''}`}
+          style={{ padding: 0, overflow: 'hidden' }}
+        >
         {loading ? (
           <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>Loading persistent records...</div>
         ) : filteredRecords.length === 0 ? (
@@ -383,6 +402,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             </table>
           </div>
         )}
+        </div>
       </div>
 
       {/* Evidence & Transcript Drawer Modal */}

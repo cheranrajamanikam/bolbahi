@@ -1238,4 +1238,54 @@ html[data-low-text="true"] .low-text-hide {
     animation: none !important;
     transform: none !important;
   }
+  .ledger-page-turn--forward,
+  .ledger-page-turn--back {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================
+   16. LEDGER 3D PAGE-TURN TRANSITION (<400ms)
+   ========================================== */
+.ledger-page-stage {
+  perspective: 1200px;
+}
+
+.ledger-page-sheet {
+  transform-origin: left center;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.ledger-page-turn--forward {
+  animation: bolbahiPageTurnForward 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ledger-page-turn--back {
+  animation: bolbahiPageTurnBack 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes bolbahiPageTurnForward {
+  0% {
+    opacity: 0.72;
+    transform: rotateY(-14deg) scale(0.99);
+    box-shadow: -14px 12px 28px rgba(45, 24, 14, 0.16);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes bolbahiPageTurnBack {
+  0% {
+    opacity: 0.72;
+    transform: rotateY(14deg) scale(0.99);
+    box-shadow: 14px 12px 28px rgba(45, 24, 14, 0.16);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateY(0deg) scale(1);
+  }
 }

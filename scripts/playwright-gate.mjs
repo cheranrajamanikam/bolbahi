@@ -307,7 +307,7 @@ async function main() {
 
     // Aaj Ka Hisaab
     await page.locator('[data-nav="summary"]').click();
-    await page.waitForTimeout(800);
+    await page.getByText(/Beneficiary-Wise Summary/i).waitFor({ state: 'visible', timeout: 10000 });
     const sumText = await page.locator('main').innerText();
     assert(/Aaj Ka Hisaab/i.test(sumText) && /Beneficiary-Wise Summary/i.test(sumText), 'Aaj Ka Hisaab summary incomplete');
     if (extras.has('areasummary')) {
