@@ -11,8 +11,8 @@
 | 3 | Evidence on Tap | CORE | **PASS** | `71/71` unit (`core.test.ts` #8), `playwright-gate` (`evidenceOnTap=PASS`, 0 errors) | `ReviewScreen.tsx`, `RegisterScreen.tsx`, `core.test.ts` | Exact segment/offsets or explicit `"No supporting words found"` |
 | 4 | To-Do + Reminder Cards | CORE | **PASS** | `72/72` unit (`v2-workflows.test.ts` #16), `playwright-gate` (`todoReminders=PASS`, 0 errors) | `storage.ts`, `postgres-store.ts`, `routes/api.ts`, `web/src/api.ts`, `DashboardScreen.tsx` | Privacy-safe generic reminder cards + Done/Snooze + local IST date round-trip fix |
 | 5 | Voice Due List (`kal kiske ghar jaana hai?`) | CORE | **PASS** | `73/73` unit (`v2-workflows.test.ts` #17), `playwright-gate` (`voiceDueList=PASS`, 0 errors) | `core/types.ts`, `assistant-service.ts`, `web/api.ts`, `SpeakScreen.tsx`, `v2-workflows.test.ts` | Deterministic DB due list (name, village, reason) + honest empty readout |
-| 6 | Time-Saved Counter | QUICK WIN | **IN PROGRESS** | — | — | Labelled estimate + configurable minutes/visit |
-| 7 | Spoken Commands (`undo` / `repeat` / `slower`) | QUICK WIN | **PENDING** | — | — | Undo confirms first & never alters confirmed records |
+| 6 | Time-Saved Counter | QUICK WIN | **PASS** | `74/74` unit (`web.test.ts` #7), `playwright-gate` (`timeSavedCounter=PASS`, 0 errors) | `preferences.ts`, `DashboardScreen.tsx`, `SettingsScreen.tsx`, `web.test.ts` | Labelled estimate + clamped 1–60 min/visit config in Home & Settings |
+| 7 | Spoken Commands (`undo` / `repeat` / `slower`) | QUICK WIN | **IN PROGRESS** | — | — | Undo confirms first & never alters confirmed records |
 | 8 | Export PDF & CSV (All vs Officially Confirmed + Noto) | QUICK WIN | **PENDING** | — | — | Server PDF generation with embedded Hindi/Noto font |
 | 9 | Share Summary (`Aaj Ka Hisaab` PDF / `wa.me`) | QUICK WIN | **PENDING** | — | — | Privacy notice + hide-names option |
 | 10 | Real Pipeline Evaluation (`~10` debriefs -> `docs/EVAL_RESULTS.md`) | QUICK WIN | **PENDING** | — | — | Real Gemini/Sarvam metrics + weak spots |

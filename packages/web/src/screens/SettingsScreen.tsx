@@ -8,6 +8,7 @@ import {
   unlockWorkspace
 } from '../api';
 import { WorkerProfile } from '@bolbahi/core';
+import { getMinutesPerVisitConfig, setMinutesPerVisitConfig } from '../preferences';
 import {
   Database,
   Trash2,
@@ -38,6 +39,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [accessCodeInput, setAccessCodeInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [minutesPerVisit, setMinutesPerVisit] = useState<number>(() => getMinutesPerVisitConfig());
 
   const handleLoadDemo = async () => {
     setBusy('load');
@@ -241,6 +243,40 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               Lock
             </button>
           </form>
+        </section>
+
+        {/* Danger Zone */}
+        <section className="glass-panel" style={{ padding: 22 }}>
+          <h2 style={{ fontSize: '1.1rem', marginBottom: 8 }}>
+            Paperwork Time-Saved Estimate
+          </h2>
+          <p className="text-muted" style={{ fontSize: '0.88rem', marginBottom: 12 }}>
+            Adjust the estimated manual register minutes saved per visit (1–60 min). Shown on Home as a clearly labelled estimate.
+          </p>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              data-testid="minutes-per-visit-input"
+              aria-label="Estimated minutes saved per visit"
+              value={minutesPerVisit}
+              onChange={(e) => {
+                const saved = setMinutesPerVisitConfig(Number(e.target.value));
+                setMinutesPerVisit(saved);
+              }}
+              style={{ width: 96 }}
+            />
+            <span className="text-muted" style={{ fontSize: '0.86rem' }}>minutes per visit</span>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 44 }}
+              onClick={() => setStatusMsg({ ok: true, text: `Saved estimate: ${minutesPerVisit} min per visit.` })}
+            >
+              Apply
+            </button>
+          </div>
         </section>
 
         {/* Danger Zone */}

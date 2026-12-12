@@ -40,6 +40,11 @@ import {
   Bell
 } from 'lucide-react';
 import { OdometerNumber } from '../components/OdometerNumber';
+import {
+  computeEstimatedMinutesSaved,
+  getMinutesPerVisitConfig,
+  setMinutesPerVisitConfig
+} from '../preferences';
 
 interface DashboardScreenProps {
   lang: Language;
@@ -155,6 +160,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [readinessLabel, setReadinessLabel] = useState<string>('Checking...');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioFallbackNotice, setAudioFallbackNotice] = useState<string | null>(null);
+  const [minutesPerVisit, setMinutesPerVisit] = useState<number>(() => getMinutesPerVisitConfig());
+  const [editingMinutes, setEditingMinutes] = useState(false);
   const [aiSummaryState, setAiSummaryState] = useState<
     | { status: 'idle' }
     | { status: 'loading' }
@@ -292,6 +299,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const snoozedReminders = sortedPendingFollowUps.filter((f) => Boolean(f.dueDateIso && f.dueDateIso > todayIso));
   const pendingFollowUpCount = activeReminders.length;
   const dangerCount = hisaab?.openDangerFlags.length ?? 0;
+  const todayVisitCount = hisaab?.totalVisitEntries ?? totalCaptured;
+  const estimatedMinutesSaved = computeEstimatedMinutesSaved(todayVisitCount, minutesPerVisit);
 
   // Progress %: confirmed / total
   const progressPct = totalCaptured > 0 ? Math.round((confirmedTotal / totalCaptured) * 100) : 0;
@@ -555,6 +564,69 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* ---- ESTIMATED TIME SAVED COUNTER (Feature 6) ---- */}
+          <div
+            className="glass-panel"
+            data-testid="time-saved-card"
+            style={{
+              padding: '14px 20px',
+              marginBottom: 20,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                Estimated paperwork time saved
+              </div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
+                ~{estimatedMinutesSaved} min today{' '}
+                <span style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--text-muted)' }}>
+                  ({todayVisitCount} visit{todayVisitCount === 1 ? '' : 's'} × {minutesPerVisit} min/visit estimate)
+                </span>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {editingMinutes ? (
+                <>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    min/visit:
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      data-testid="home-minutes-per-visit-input"
+                      value={minutesPerVisit}
+                      onChange={(e) => setMinutesPerVisit(setMinutesPerVisitConfig(Number(e.target.value)))}
+                      style={{ width: 68, padding: '6px 8px' }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.8rem' }}
+                    onClick={() => setEditingMinutes(false)}
+                  >
+                    Done
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="edit-time-saved-btn"
+                  className="btn-secondary"
+                  style={{ minHeight: 44, fontSize: '0.82rem' }}
+                  onClick={() => setEditingMinutes(true)}
+                >
+                  Configure ({minutesPerVisit} min/visit)
+                </button>
+              )}
+            </div>
           </div>
 
           {/* ---- QUICK ACTION TILES ---- */}

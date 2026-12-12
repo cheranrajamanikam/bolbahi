@@ -244,6 +244,18 @@ async function main() {
       result.checks.todoReminders = 'PASS';
     }
 
+    if (extras.has('timesaved')) {
+      await page.locator('[data-nav="dashboard"]').click();
+      await page.getByTestId('time-saved-card').waitFor({ state: 'visible', timeout: 5000 });
+      const beforeTxt = await page.getByTestId('time-saved-card').innerText();
+      assert(/estimate/i.test(beforeTxt), 'Time-saved card must clearly label itself as an estimate');
+      await page.getByTestId('edit-time-saved-btn').click();
+      await page.getByTestId('home-minutes-per-visit-input').fill('10');
+      const afterTxt = await page.getByTestId('time-saved-card').innerText();
+      assert(/10 min\/visit/.test(afterTxt), 'Time-saved minutes/visit config did not update');
+      result.checks.timeSavedCounter = 'PASS';
+    }
+
     // Cleanup test worker data
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
   } finally {
