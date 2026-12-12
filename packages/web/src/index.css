@@ -1247,6 +1247,30 @@ html[data-low-text="true"] .low-text-hide {
     transform: none !important;
     transition: none !important;
   }
+  .stagger-enter {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================
+   18. STAGGERED FIRST-LOAD ENTRANCES
+   ========================================== */
+.stagger-enter {
+  animation: bolbahiStaggerIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--stagger-idx, 0), 7) * 36ms);
+}
+
+@keyframes bolbahiStaggerIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* ==========================================

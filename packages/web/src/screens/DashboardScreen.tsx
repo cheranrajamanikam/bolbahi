@@ -568,10 +568,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               { label: 'Named beneficiaries', value: hisaab?.uniqueBeneficiariesCount ?? 0, sub: 'Distinct individuals', color: '#6366f1', icon: Users },
               { label: 'Follow-ups pending', value: pendingFollowUpCount, sub: 'Needs scheduling', color: '#E2573F', icon: Clock },
               { label: 'Awaiting review', value: awaitingTotal, sub: 'Ready for confirm', color: '#f59e0b', icon: ClipboardCheck },
-            ].map(stat => {
+            ].map((stat, idx) => {
               const Icon = stat.icon;
               return (
-                <TiltCard key={stat.label} maxTiltDeg={6.5} className="glass-panel" style={{ padding: '18px 20px' }}>
+                <TiltCard
+                  key={stat.label}
+                  maxTiltDeg={6.5}
+                  className="glass-panel stagger-enter"
+                  style={{ padding: '18px 20px', ['--stagger-idx' as any]: idx }}
+                >
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                       {stat.label}
@@ -657,12 +662,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               { label: 'Review pending records', sub: `${awaitingTotal + incompleteTotal} records need attention`, icon: ClipboardCheck, screen: 'review', accent: '#6366f1' },
               { label: "Today's summary", sub: 'Listen to Aaj Ka Hisaab', icon: Volume2, screen: 'summary', accent: '#059669' },
               { label: 'Export Register', sub: 'View all beneficiary records', icon: BookOpen, screen: 'register', accent: '#f59e0b' },
-            ].map(action => {
+            ].map((action, idx) => {
               const Icon = action.icon;
               return (
                 <button
                   key={action.screen}
                   onClick={() => onNavigate(action.screen as any)}
+                  className="stagger-enter"
                   style={{
                     display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
                     padding: 20, borderRadius: 18, cursor: 'pointer', textAlign: 'left',
@@ -670,6 +676,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     border: '1px solid var(--glass-border)',
                     boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
                     transition: 'transform 0.15s, box-shadow 0.15s',
+                    ['--stagger-idx' as any]: idx
                   }}
                   onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.transform = 'translateY(-2px)'; (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 6px 24px rgba(0,0,0,0.12)'; }}
                   onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.transform = ''; (e.currentTarget as HTMLButtonElement).style.boxShadow = '0 2px 12px rgba(0,0,0,0.06)'; }}

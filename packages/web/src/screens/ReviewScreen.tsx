@@ -406,9 +406,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               return (
                 <div
                   key={record.id}
-                  className="khata-card"
+                  className="khata-card stagger-enter"
                   style={{
-                    borderTopColor: isConfirmed ? 'var(--color-success)' : blockingIssues.length > 0 ? 'var(--color-warning)' : 'var(--brand-blue)'
+                    borderTopColor: isConfirmed ? 'var(--color-success)' : blockingIssues.length > 0 ? 'var(--color-warning)' : 'var(--brand-blue)',
+                    ['--stagger-idx' as any]: idx
                   }}
                 >
                   {/* Card Header */}

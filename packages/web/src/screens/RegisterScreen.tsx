@@ -317,11 +317,11 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {filteredRecords.map((r) => {
+                {filteredRecords.map((r, idx) => {
                   const isConf = r.status === 'confirmed';
                   const hasDupWarning = r.issues.some((i) => i.code === 'SIMILAR_NAME');
                   return (
-                    <tr key={r.id}>
+                    <tr key={r.id} className="stagger-enter" style={{ ['--stagger-idx' as any]: idx }}>
                       <td>
                         <div style={{ fontWeight: 700 }}>
                           {r.fields.name?.value || <span style={{ color: 'var(--color-warning-text)' }}>Unnamed Entry</span>}
