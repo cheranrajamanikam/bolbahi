@@ -154,6 +154,15 @@ async function main() {
       assert(/Mentioned|Saved|Needs detail/i.test(speakText), 'Integrity counter missing on Speak screen');
       result.checks.integrityCounter = 'PASS';
     }
+    if (extras.has('soundcues')) {
+      const cueBtn = page.getByTestId('sound-cues-toggle');
+      await cueBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await cueBtn.click();
+      assert(/Cues: Muted/i.test(await cueBtn.innerText()), 'Sound cues did not mute cleanly');
+      await cueBtn.click();
+      assert(/Cues: On/i.test(await cueBtn.innerText()), 'Sound cues did not unmute cleanly');
+      result.checks.soundCues = 'PASS';
+    }
     // Verbal correction (Sunita -> Savita)
     const c1 = page.waitForResponse((r) => r.url().includes('/api/assistant/turn') && r.status() === 200, { timeout: 30000 });
     await chatInput.fill('Correction, her name is Savita, not Sunita');

@@ -12,6 +12,7 @@ import {
   unlockBrowserAudio
 } from '../ttsPlayer';
 import { blobToMono16kWav } from '../audioEncoder';
+import { getSoundCuesEnabled, playSoundCue, setSoundCuesEnabled } from '../soundCues';
 import {
   enqueueOfflineDraft,
   listOfflineDrafts,
@@ -110,6 +111,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const [extractorBadge, setExtractorBadge] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [soundCuesOn, setSoundCuesOn] = useState(() => getSoundCuesEnabled());
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [ttsNotice, setTtsNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -367,6 +369,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       recorder.start(1000);
       setIsRecording(true);
       setStage('listening');
+      playSoundCue('listening', { isTtsSpeaking: isSpeakingRef.current, muted: isMuted });
       timerRef.current = setInterval(() => {
         setRecordDuration((d) => d + 1);
       }, 1000);
@@ -529,6 +532,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
 
       setStage('saving');
       setConversationState('SAVING');
+      if (res.records.length > 0) {
+        playSoundCue('saved', { isTtsSpeaking: isSpeakingRef.current, muted: isMuted });
+      }
       await new Promise((r) => setTimeout(r, 120));
 
       setStage('checking');
@@ -793,6 +799,17 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 {isOnline ? 'Online' : 'Offline Draft Mode'}
               </span>
               <span className="badge badge-neutral" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{sttBadge}</span>
+              <button
+                type="button"
+                data-testid="sound-cues-toggle"
+                aria-pressed={soundCuesOn}
+                onClick={() => setSoundCuesOn(setSoundCuesEnabled(!soundCuesOn))}
+                className="badge badge-neutral"
+                style={{ cursor: 'pointer', border: '1px solid var(--border-subtle)' }}
+                title="Toggle listening & saved sound cues"
+              >
+                {soundCuesOn ? 'Cues: On' : 'Cues: Muted'}
+              </button>
               {ttsNotice && <span className="badge badge-info" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{ttsNotice}</span>}
               {extractorBadge && (
                 <span className={`badge ${extractorBadge.startsWith('Basic mode') ? 'badge-warning' : 'badge-success'}`} style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>

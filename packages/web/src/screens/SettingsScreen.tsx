@@ -9,6 +9,7 @@ import {
 } from '../api';
 import { WorkerProfile } from '@bolbahi/core';
 import { getBigButtonModeConfig, getMinutesPerVisitConfig, getRoleTemplateConfig, ROLE_TEMPLATES, RoleTemplateId, setBigButtonModeConfig, setMinutesPerVisitConfig, setRoleTemplateConfig } from '../preferences';
+import { getSoundCuesEnabled, setSoundCuesEnabled } from '../soundCues';
 import {
   Database,
   Trash2,
@@ -47,6 +48,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [roleTemplate, setRoleTemplate] = useState<RoleTemplateId>(() => getRoleTemplateConfig());
   const [localLowText, setLocalLowText] = useState<boolean>(() => isLowTextMode ?? getBigButtonModeConfig());
   const lowTextActive = isLowTextMode ?? localLowText;
+  const [soundCuesOn, setSoundCuesOn] = useState<boolean>(() => getSoundCuesEnabled());
 
   const handleLoadDemo = async () => {
     setBusy('load');
@@ -323,6 +325,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               style={{ minHeight: 44 }}
             >
               {lowTextActive ? 'Enabled (Large Targets)' : 'Enable Big Buttons'}
+            </button>
+          </div>
+          <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Listening &amp; Saved Sound Cues</div>
+              <div className="text-muted" style={{ fontSize: '0.8rem' }}>Subtle tones when recording starts or drafts save (never overlaps TTS).</div>
+            </div>
+            <button
+              type="button"
+              data-testid="settings-sound-cues-toggle"
+              aria-pressed={soundCuesOn}
+              onClick={() => {
+                const next = setSoundCuesEnabled(!soundCuesOn);
+                setSoundCuesOn(next);
+                setStatusMsg({ ok: true, text: `Sound cues ${next ? 'enabled' : 'muted'}.` });
+              }}
+              className={soundCuesOn ? 'btn-primary' : 'btn-secondary'}
+              style={{ minHeight: 44 }}
+            >
+              {soundCuesOn ? 'Sound Cues: On' : 'Sound Cues: Muted'}
             </button>
           </div>
         </section>
