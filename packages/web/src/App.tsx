@@ -683,7 +683,7 @@ export const App: React.FC = () => {
               )}
 
               {accessError && (
-                <div className="badge badge-danger" style={{ width: '100%', padding: '8px 12px', borderRadius: 8, marginBottom: 12 }}>
+                <div className="badge badge-danger gentle-shake-error" style={{ width: '100%', padding: '8px 12px', borderRadius: 8, marginBottom: 12 }}>
                   {accessError}
                 </div>
               )}

@@ -726,13 +726,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {activeReminders.map((f) => {
+                {activeReminders.map((f, idx) => {
                   const fid = f.id || f.recordId;
                   const isOverdue = Boolean(f.dueDateIso && f.dueDateIso < todayIso);
                   return (
                     <div
                       key={fid}
                       data-testid="reminder-card"
+                      className="reminder-slide-in"
                       style={{
                         padding: '12px 14px',
                         borderRadius: 12,
@@ -742,7 +743,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         flexWrap: 'wrap',
-                        gap: 10
+                        gap: 10,
+                        ['--stagger-idx' as any]: idx
                       }}
                     >
                       <div style={{ minWidth: 0 }}>

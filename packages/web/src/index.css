@@ -1255,6 +1255,14 @@ html[data-low-text="true"] .low-text-hide {
   body::after {
     animation: none !important;
   }
+  .mic-hero-btn::after,
+  .reminder-slide-in,
+  .gentle-shake-error {
+    animation: none !important;
+  }
+  .btn-primary, .btn-secondary, .btn-blue, .btn-ghost, button, input[type="checkbox"] {
+    transition: none !important;
+  }
 }
 
 /* ==========================================
@@ -1306,6 +1314,92 @@ body::after {
 .studio-shell {
   position: relative;
   z-index: 1;
+}
+
+/* ==========================================
+   20. MICRO-INTERACTIONS (<300ms)
+   ========================================== */
+.btn-primary,
+.btn-secondary,
+.btn-blue,
+.btn-ghost {
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-blue:active:not(:disabled),
+.btn-ghost:active:not(:disabled) {
+  transform: translateY(1px) scale(0.975);
+}
+
+input[type="checkbox"],
+button[aria-pressed] {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 160ms ease, border-color 160ms ease;
+}
+
+input[type="checkbox"]:checked {
+  transform: scale(1.06);
+}
+
+button[aria-pressed="true"]:active {
+  transform: scale(0.96);
+}
+
+.mic-hero-btn {
+  position: relative;
+}
+
+.mic-hero-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(226, 87, 63, 0.36);
+  pointer-events: none;
+  animation: bolbahiMicHalo 2.4s ease-out infinite;
+}
+
+@keyframes bolbahiMicHalo {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+.reminder-slide-in {
+  animation: bolbahiReminderSlide 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--stagger-idx, 0), 6) * 35ms);
+}
+
+@keyframes bolbahiReminderSlide {
+  0% {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.gentle-shake-error {
+  animation: bolbahiGentleShake 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes bolbahiGentleShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
 }
 
 /* ==========================================

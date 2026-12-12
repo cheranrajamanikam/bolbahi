@@ -317,7 +317,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       )}
 
       {errorMessage && (
-        <div className="badge badge-danger" style={{ width: '100%', padding: '10px 14px', borderRadius: 8, marginBottom: 16, justifyContent: 'flex-start', whiteSpace: 'normal' }}>
+        <div className="badge badge-danger gentle-shake-error" style={{ width: '100%', padding: '10px 14px', borderRadius: 8, marginBottom: 16, justifyContent: 'flex-start', whiteSpace: 'normal' }}>
           <AlertTriangle size={16} />
           <span>{errorMessage}</span>
         </div>

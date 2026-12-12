@@ -788,7 +788,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       </div>
 
       {errorMsg && (
-        <div className="glass-panel" style={{ padding: 14, borderColor: 'var(--color-danger-border)', backgroundColor: 'var(--color-danger-bg)', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div className="glass-panel gentle-shake-error" style={{ padding: 14, borderColor: 'var(--color-danger-border)', backgroundColor: 'var(--color-danger-bg)', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, color: 'var(--color-danger-text)', fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
             <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
             <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{errorMsg}</span>
@@ -975,6 +975,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   onClick={handlePressSpeak}
                   disabled={isBusy}
                   aria-label={t.recordStart}
+                  className={isBusy ? undefined : 'mic-hero-btn'}
                   style={{
                     width: 82, height: 82, borderRadius: '50%',
                     background: 'var(--terracotta-gradient)',
