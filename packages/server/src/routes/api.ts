@@ -597,6 +597,10 @@ export function createApiRouter(
             visitsMentioned,
             status: 'active'
           };
+          const reconciliation = reconcileSession(records, visitsMentioned);
+          const summary = generateDayCloseSummary(sessionId, records, visitsMentioned, undefined, parsed.language);
+          await store.saveSession(session);
+          await store.saveRecords(records);
           for (const rec of records) {
             if (rec.fields.followUp) {
               await store.saveFollowUp({
@@ -612,10 +616,6 @@ export function createApiRouter(
               });
             }
           }
-          const reconciliation = reconcileSession(records, visitsMentioned);
-          const summary = generateDayCloseSummary(sessionId, records, visitsMentioned, undefined, parsed.language);
-          await store.saveSession(session);
-          await store.saveRecords(records);
           await store.logAudit({ workerId, action: 'SESSION_CREATED', targetId: sessionId, detail: `records=${records.length}` });
           return {
             session,
@@ -663,6 +663,11 @@ export function createApiRouter(
         status: 'active'
       };
 
+      const reconciliation = reconcileSession(records, visitsMentioned);
+      const summary = generateDayCloseSummary(sessionId, records, visitsMentioned, undefined, parsed.language);
+
+      await store.saveSession(session);
+      await store.saveRecords(records);
       for (const rec of records) {
         if (rec.fields.followUp) {
           await store.saveFollowUp({
@@ -678,12 +683,6 @@ export function createApiRouter(
           });
         }
       }
-
-      const reconciliation = reconcileSession(records, visitsMentioned);
-      const summary = generateDayCloseSummary(sessionId, records, visitsMentioned, undefined, parsed.language);
-
-      await store.saveSession(session);
-      await store.saveRecords(records);
       await store.logAudit({ workerId, action: 'SESSION_CREATED', targetId: sessionId, detail: `records=${records.length}` });
 
       res.status(201).json({

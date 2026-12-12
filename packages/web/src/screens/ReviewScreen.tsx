@@ -666,6 +666,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                       {record.dangerFlags.map((flag) => (
                         <div
                           key={flag.id}
+                          data-testid="danger-flag-card"
                           style={{
                             padding: '10px 14px',
                             borderRadius: 8,
@@ -683,6 +684,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                               <AlertOctagon size={15} /> {flag.title}
                             </div>
                             <div style={{ fontSize: '0.8rem', marginTop: 2 }}>{flag.guidance}</div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                              Administrative checklist reminder only — not a medical diagnosis; worker &amp; ANM review required.
+                            </div>
                             <a href={flag.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.76rem', color: 'var(--brand-blue)', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 3 }}>
                               Official MoHFW Source <ExternalLink size={11} />
                             </a>

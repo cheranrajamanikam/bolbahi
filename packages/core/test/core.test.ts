@@ -6,6 +6,7 @@ import {
   detectDangerSigns,
   segmentTranscript,
   RulesExtractor,
+  DANGER_RULES,
   detectRecordIssues,
   applyCorrection,
   undoLastCorrection,
@@ -296,5 +297,14 @@ describe('8. Reconciliation and Day-Close Summary', () => {
 
     undoLastCorrection(updatedRecord);
     expect(updatedRecord.fields.place?.value).toBe('Kalyanpur');
+  });
+
+  it('9. Every Danger-Sign rule cites authoritative MoHFW/NHM guidelines and never diagnoses', () => {
+    expect(DANGER_RULES.length).toBeGreaterThanOrEqual(8);
+    for (const rule of DANGER_RULES) {
+      expect(rule.sourceUrl).toMatch(/^https:\/\/(.*\.)?(nhm|mohfw)\.gov\.in\//i);
+      expect(rule.guidanceText).toMatch(/MoHFW|ANM|refer/i);
+      expect(rule.guidanceText).not.toMatch(/\byou have\b|\bdiagnosed with\b/i);
+    }
   });
 });

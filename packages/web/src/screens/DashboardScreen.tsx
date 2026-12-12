@@ -986,6 +986,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       {flag.beneficiaryName} — {flag.title}
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{flag.guidance}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                      Administrative reminder only — not a medical diagnosis.{' '}
+                      {flag.sourceUrl && (
+                        <a href={flag.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand-blue)' }}>
+                          Official MoHFW Source
+                        </a>
+                      )}
+                    </div>
                   </div>
                   <button onClick={() => handleAcknowledgeFlag(flag.id)} className="btn-secondary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }}>
                     {t.anmInformedBtn}

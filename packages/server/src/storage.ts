@@ -133,9 +133,20 @@ export class JsonFileDataStore implements IDataStore {
   }
 
   private writeJson<T>(filePath: string, data: T): void {
+    const content = JSON.stringify(data, null, 2);
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
     const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, filePath);
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    try {
+      fs.renameSync(tmpPath, filePath);
+    } catch {
+      // Windows NTFS file-lock EPERM/EBUSY fallback during rapid test writes
+      fs.writeFileSync(filePath, content, 'utf-8');
+      try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    }
   }
 
   private withWriteLock<T>(fn: () => Promise<T> | T): Promise<T> {

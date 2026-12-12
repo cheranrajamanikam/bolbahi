@@ -420,6 +420,28 @@ async function main() {
       result.checks.pwaAndOfflineQueue = 'PASS';
     }
 
+    if (extras.has('dangerflags')) {
+      const dfRes = await page.evaluate(async () => {
+        const res = await fetch('/api/sessions', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            consentGiven: true,
+            language: 'en',
+            transcript: 'Pooja in Sitapur is 8 months pregnant with severe headache and blurred vision.'
+          })
+        });
+        return { ok: res.ok, body: await res.json() };
+      });
+      assert(dfRes.ok && dfRes.body.records?.[0]?.dangerFlags?.length >= 1, `Expected danger-sign observation on severe headache/blurred vision; got: ${JSON.stringify(dfRes)}`);
+      await page.locator('[data-nav="notifications"]').click();
+      await page.waitForTimeout(600);
+      const notifTxt = await page.locator('main').innerText();
+      assert(/Pooja/i.test(notifTxt) && /Official MoHFW Source/i.test(notifTxt) && /not a medical diagnosis/i.test(notifTxt), 'Danger-sign source citation or disclaimer missing in Notifications');
+      result.checks.dangerSignFlags = 'PASS';
+    }
+
     // Cleanup test worker data
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
   } finally {

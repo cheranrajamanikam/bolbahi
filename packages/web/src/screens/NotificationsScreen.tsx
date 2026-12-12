@@ -130,6 +130,14 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                         {flag.beneficiaryName} — {flag.title}
                       </div>
                       <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{flag.guidance}</div>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        Administrative reminder only — not a medical diagnosis.{' '}
+                        {flag.sourceUrl && (
+                          <a href={flag.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand-blue)' }}>
+                            Official MoHFW Source
+                          </a>
+                        )}
+                      </div>
                     </div>
                     <button onClick={() => handleAcknowledge(flag.id)} className="btn-secondary" style={{ minHeight: 34, fontSize: '0.8rem' }}>
                       <Check size={14} /> Acknowledge

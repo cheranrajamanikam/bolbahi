@@ -969,20 +969,9 @@ export async function processAssistantTurn(
     rec.status = computeRecordLifecycleStatus(rec);
   }
 
-  // Save follow-ups for newly extracted/updated records
+  // Record suggested follow-up actions (persisted in DB after session & records satisfy FK)
   for (const rec of combinedRecords) {
     if (rec.fields.followUp) {
-      await store.saveFollowUp({
-        id: `fu_${rec.id}`,
-        recordId: rec.id,
-        sessionId: session.id,
-        workerId: input.workerId,
-        beneficiaryName: rec.fields.name?.value || 'Unnamed beneficiary',
-        note: rec.fields.followUp.value.text,
-        dueText: rec.fields.followUp.value.relativeTime || 'Next visit',
-        status: 'pending',
-        confirmedByWorker: false
-      });
       actions.push({
         type: 'schedule_followup',
         status: 'suggested',
@@ -1198,6 +1187,21 @@ DANGER_FLAGS: ${combinedRecords.flatMap((r) => r.dangerFlags.map((f) => f.title)
 
   await store.saveSession(session);
   await store.saveRecords(combinedRecords);
+  for (const rec of combinedRecords) {
+    if (rec.fields.followUp) {
+      await store.saveFollowUp({
+        id: `fu_${rec.id}`,
+        recordId: rec.id,
+        sessionId: session.id,
+        workerId: input.workerId,
+        beneficiaryName: rec.fields.name?.value || 'Unnamed beneficiary',
+        note: rec.fields.followUp.value.text,
+        dueText: rec.fields.followUp.value.relativeTime || 'Next visit',
+        status: 'pending',
+        confirmedByWorker: false
+      });
+    }
+  }
 
   const reply: AssistantMessage = {
     id: `msg_${Date.now()}`,
