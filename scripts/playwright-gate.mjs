@@ -212,6 +212,38 @@ async function main() {
     assert(/Savita/i.test(await page.locator('main').innerText()), 'Records did not persist after reload');
     result.checks.reloadPersistence = 'PASS';
 
+    if (extras.has('reminders')) {
+      // Ensure at least one follow-up exists on Savita's record, then open Home to verify Reminder Cards
+      await page.evaluate(async () => {
+        const listRes = await fetch('/api/records', { credentials: 'include' });
+        const listData = await listRes.json();
+        const records = Array.isArray(listData) ? listData : (listData.records || []);
+        const savita = records.find((r) => /Savita/i.test(r.fields?.name?.value || '')) || records[0];
+        if (savita && !savita.fields?.followUp?.value?.text) {
+          await fetch(`/api/records/${encodeURIComponent(savita.id)}`, {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ followUp: { text: 'BP checkup tomorrow', relativeTime: 'Tomorrow' } })
+          });
+        }
+      });
+      await page.locator('[data-nav="dashboard"]').click();
+      await page.getByTestId('todo-reminders-panel').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('[data-testid="reminder-card"]').first().waitFor({ state: 'visible', timeout: 5000 });
+      const cards = page.locator('[data-testid="reminder-card"]');
+      const cardCountBefore = await cards.count();
+      assert(cardCountBefore >= 1, 'Expected at least 1 reminder card on Home screen');
+      const cardText = await cards.first().innerText();
+      assert(!/Savita|Meena|Radha/i.test(cardText), 'Privacy leak: beneficiary name appeared on generic reminder card');
+      await page.getByTestId('speak-reminders-btn').click();
+      await page.waitForTimeout(300);
+      await page.locator('[data-testid="reminder-snooze-btn"]').first().click();
+      await page.waitForTimeout(700);
+      await page.getByTestId('snoozed-reminders-badge').waitFor({ state: 'visible', timeout: 5000 });
+      result.checks.todoReminders = 'PASS';
+    }
+
     // Cleanup test worker data
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
   } finally {

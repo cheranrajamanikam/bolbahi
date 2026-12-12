@@ -857,6 +857,19 @@ export function createApiRouter(
     }
 
     await store.saveRecord(record);
+    if (record.fields.followUp?.value?.text && (body.followUp || body.name)) {
+      await store.saveFollowUp({
+        id: `fu_${record.id}`,
+        recordId: record.id,
+        sessionId: record.sessionId,
+        workerId: record.workerId || workerId,
+        beneficiaryName: record.fields.name?.value || 'Unnamed beneficiary',
+        note: record.fields.followUp.value.text,
+        dueText: record.fields.followUp.value.relativeTime || 'Next visit',
+        status: 'pending',
+        confirmedByWorker: false
+      });
+    }
     res.json({ record });
   });
 
@@ -917,6 +930,19 @@ export function createApiRouter(
       record.status = computeRecordLifecycleStatus(record);
     }
     await store.saveRecord(record);
+    if (record.fields.followUp?.value?.text && (field === 'name' || field === 'followUp')) {
+      await store.saveFollowUp({
+        id: `fu_${record.id}`,
+        recordId: record.id,
+        sessionId: record.sessionId,
+        workerId: record.workerId || workerId,
+        beneficiaryName: record.fields.name?.value || 'Unnamed beneficiary',
+        note: record.fields.followUp.value.text,
+        dueText: record.fields.followUp.value.relativeTime || 'Next visit',
+        status: 'pending',
+        confirmedByWorker: false
+      });
+    }
     res.json({ record });
   });
 
@@ -1127,6 +1153,36 @@ export function createApiRouter(
     if (!updated) {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
     }
+    res.json({ followUp: updated });
+  });
+
+  router.post('/followups/:id/snooze', async (req: Request, res: Response) => {
+    const id = extractParamId(req.params.id);
+    const workerId = extractWorkerId(req);
+    const daysRaw = Number(req.body?.snoozeDays ?? 1);
+    const snoozeDays = Number.isFinite(daysRaw) ? Math.min(30, Math.max(1, Math.round(daysRaw))) : 1;
+
+    const list = await store.listFollowUps(workerId);
+    const item = list.find((f) => f.id === id || f.recordId === id);
+    if (!item) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
+    }
+
+    const baseIst = new Date(`${toIstDateString()}T00:00:00Z`);
+    baseIst.setUTCDate(baseIst.getUTCDate() + snoozeDays);
+    const targetIso = baseIst.toISOString().slice(0, 10);
+    const dueText = `Snoozed (+${snoozeDays}d until ${targetIso})`;
+
+    const updated = await store.snoozeFollowUp(id, targetIso, dueText);
+    if (!updated) {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Follow-up not found' } });
+    }
+    await store.logAudit({
+      workerId,
+      action: 'followups.snooze',
+      targetId: id,
+      detail: `Snoozed by ${snoozeDays} day(s) until ${targetIso}`
+    });
     res.json({ followUp: updated });
   });
 

@@ -8,7 +8,8 @@ import {
   getAajKaHisaab,
   getAiSummary,
   getHealthIntegrations,
-  listRecords
+  listRecords,
+  snoozeFollowUp
 } from '../api';
 import {
   speakSentenceQueue,
@@ -35,7 +36,8 @@ import {
   ArrowRight,
   BookOpen,
   ClipboardCheck,
-  Activity
+  Activity,
+  Bell
 } from 'lucide-react';
 import { OdometerNumber } from '../components/OdometerNumber';
 
@@ -62,6 +64,39 @@ function getTimeGreeting(): string {
 
 function getTodayISO(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+function buildGenericReminderCountSpeech(count: number, lang: Language): string {
+  if (count <= 0) {
+    switch (lang) {
+      case 'hi':
+        return 'Aaj koi baaki follow-up reminder nahi hai.';
+      case 'kn':
+        return 'ಇಂದು ಯಾವುದೇ ಫಾಲೋ-ಅಪ್ ಜ್ಞಾಪನೆ ಬಾಕಿ ಇಲ್ಲ.';
+      case 'ta':
+        return 'இன்று நிலுவையில் உள்ள பின்தொடர்தல் பணிகள் எதுவும் இல்லை.';
+      case 'te':
+        return 'ఈ రోజు పెండింగ్ ఫాలో-అప్ రిమైండర్లు ఏవీ లేవు.';
+      case 'ml':
+        return 'ഇന്ന് തീർപ്പാക്കാത്ത ഫോളോ-അപ്പ് ഓർമ്മപ്പെടുത്തലുകളൊന്നുമില്ല.';
+      default:
+        return 'You have no pending follow-up reminders due today.';
+    }
+  }
+  switch (lang) {
+    case 'hi':
+      return `Aapke ${count} follow-up reminder baaki hain. Kripya To-Do card dekhein.`;
+    case 'kn':
+      return `ನಿಮ್ಮ ಬಳಿ ${count} ಫಾಲೋ-ಅಪ್ ಜ್ಞಾಪನೆಗಳು ಬಾಕಿ ಇವೆ.`;
+    case 'ta':
+      return `உங்களுக்கு ${count} பின்தொடர்தல் பணிகள் நிலுவையில் உள்ளன.`;
+    case 'te':
+      return `మీకు ${count} ఫాలో-అప్ రిమైండర్లు పెండింగ్‌లో ఉన్నాయి.`;
+    case 'ml':
+      return `നിങ്ങൾക്ക് ${count} ഫോളോ-അപ്പ് ഓർമ്മപ്പെടുത്തലുകൾ ബാക്കിയുണ്ട്.`;
+    default:
+      return `You have ${count} fieldwork follow-up reminder${count === 1 ? '' : 's'} due. Check your reminders list when ready.`;
+  }
 }
 
 function getWeekDays() {
@@ -219,6 +254,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
   };
 
+  const handleSnoozeFollowUp = async (id: string, snoozeDays = 1) => {
+    setActionError(null);
+    try {
+      await snoozeFollowUp(id, snoozeDays);
+      loadDashboardData();
+    } catch (e: any) {
+      setActionError(e.message || 'Could not snooze follow-up');
+    }
+  };
+
   const handleAcknowledgeFlag = async (flagId: string) => {
     setActionError(null);
     try {
@@ -237,7 +282,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const incompleteTotal = effectiveRecords.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
   const awaitingTotal = effectiveRecords.filter((r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation').length;
   const confirmedTotal = effectiveRecords.filter((r) => r.status === 'confirmed').length;
-  const pendingFollowUpCount = hisaab?.pendingFollowUps.length ?? 0;
+  const todayIso = hisaab?.date || getTodayISO();
+  const sortedPendingFollowUps = [...(hisaab?.pendingFollowUps ?? [])].sort((a, b) => {
+    const da = a.dueDateIso || '9999-12-31';
+    const db = b.dueDateIso || '9999-12-31';
+    return da.localeCompare(db);
+  });
+  const activeReminders = sortedPendingFollowUps.filter((f) => !f.dueDateIso || f.dueDateIso <= todayIso);
+  const snoozedReminders = sortedPendingFollowUps.filter((f) => Boolean(f.dueDateIso && f.dueDateIso > todayIso));
+  const pendingFollowUpCount = activeReminders.length;
   const dangerCount = hisaab?.openDangerFlags.length ?? 0;
 
   // Progress %: confirmed / total
@@ -540,6 +593,92 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               );
             })}
           </div>
+
+          {/* ---- DETERMINISTIC TO-DO & PRIVACY-SAFE REMINDER CARDS ---- */}
+          <div className="glass-panel" data-testid="todo-reminders-panel" style={{ padding: 20, marginBottom: 24 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Bell size={18} color="#E2573F" />
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
+                  To-Do &amp; Fieldwork Reminders
+                </h3>
+                <span className="badge badge-warning">{activeReminders.length} due</span>
+                {snoozedReminders.length > 0 && (
+                  <span className="badge badge-info" data-testid="snoozed-reminders-badge">{snoozedReminders.length} snoozed</span>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="speak-reminders-btn"
+                onClick={() => handlePlaySummary(buildGenericReminderCountSpeech(activeReminders.length, lang))}
+                className="btn-secondary"
+                style={{ minHeight: 44 }}
+              >
+                <Volume2 size={15} />
+                <span>Speak Count</span>
+              </button>
+            </div>
+            {activeReminders.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                {snoozedReminders.length > 0
+                  ? `No reminders due right now (${snoozedReminders.length} snoozed for later).`
+                  : 'No follow-up reminders due right now.'}
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {activeReminders.map((f) => {
+                  const fid = f.id || f.recordId;
+                  const isOverdue = Boolean(f.dueDateIso && f.dueDateIso < todayIso);
+                  return (
+                    <div
+                      key={fid}
+                      data-testid="reminder-card"
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        background: 'var(--glass-bg)',
+                        border: isOverdue ? '1px solid var(--color-danger-border)' : '1px solid var(--glass-border)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 10
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                          {isOverdue ? 'Overdue fieldwork follow-up due' : 'Scheduled fieldwork follow-up due'}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                          {f.dueDateIso ? `Due: ${f.dueDateIso}` : `Timing: ${f.dueText || 'Next visit'}`} · Open Review or Register for beneficiary details
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          data-testid="reminder-snooze-btn"
+                          onClick={() => handleSnoozeFollowUp(fid, 1)}
+                          className="btn-secondary"
+                          style={{ minHeight: 44, padding: '6px 14px', fontSize: '0.82rem' }}
+                        >
+                          Snooze 1d
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="reminder-done-btn"
+                          onClick={() => handleCompleteFollowUp(fid)}
+                          className="btn-primary"
+                          style={{ minHeight: 44, padding: '6px 14px', fontSize: '0.82rem', background: '#E2573F', border: 'none' }}
+                        >
+                          <Check size={14} /> Done
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </>
       )}
 
@@ -658,6 +797,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         Confirm Date
                       </button>
                     )}
+                    <button onClick={() => handleSnoozeFollowUp(f.id || f.recordId, 1)} className="btn-secondary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }}>
+                      Snooze
+                    </button>
                     <button onClick={() => handleCompleteFollowUp(f.id || f.recordId)} className="btn-primary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem', background: '#E2573F', border: 'none' }}>
                       <Check size={12} /> Done
                     </button>

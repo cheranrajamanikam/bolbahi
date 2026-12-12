@@ -306,6 +306,18 @@ export class PostgresDataStore implements IDataStore {
     );
   }
 
+  private static formatDateCol(val: unknown): string | undefined {
+    if (!val) return undefined;
+    if (typeof val === 'string') return val.slice(0, 10);
+    if (val instanceof Date && !Number.isNaN(val.getTime())) {
+      const y = val.getFullYear();
+      const m = String(val.getMonth() + 1).padStart(2, '0');
+      const d = String(val.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    return undefined;
+  }
+
   public async listFollowUps(workerId?: string): Promise<FollowUpItem[]> {
     const res = workerId
       ? await this.pool.query('SELECT * FROM followups WHERE worker_id = $1 ORDER BY created_at DESC', [workerId])
@@ -318,7 +330,7 @@ export class PostgresDataStore implements IDataStore {
       beneficiaryName: r.beneficiary_name,
       note: r.note,
       dueText: r.due_text,
-      dueDateIso: r.due_date_iso ? new Date(r.due_date_iso).toISOString().slice(0, 10) : undefined,
+      dueDateIso: PostgresDataStore.formatDateCol(r.due_date_iso),
       status: r.status,
       confirmedByWorker: r.confirmed_by_worker,
       completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : undefined
@@ -340,9 +352,32 @@ export class PostgresDataStore implements IDataStore {
       beneficiaryName: r.beneficiary_name,
       note: r.note,
       dueText: r.due_text,
+      dueDateIso: PostgresDataStore.formatDateCol(r.due_date_iso),
       status: r.status,
       confirmedByWorker: r.confirmed_by_worker,
       completedAt: new Date(r.completed_at).toISOString()
+    };
+  }
+
+  public async snoozeFollowUp(id: string, dueDateIso: string, dueText: string): Promise<FollowUpItem | null> {
+    const res = await this.pool.query(
+      `UPDATE followups SET due_date_iso = $2, due_text = $3, status = 'pending' WHERE id = $1 OR record_id = $1 RETURNING *`,
+      [id, dueDateIso, dueText]
+    );
+    if (res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      recordId: r.record_id,
+      sessionId: r.session_id,
+      workerId: r.worker_id,
+      beneficiaryName: r.beneficiary_name,
+      note: r.note,
+      dueText: r.due_text,
+      dueDateIso: PostgresDataStore.formatDateCol(r.due_date_iso),
+      status: r.status,
+      confirmedByWorker: r.confirmed_by_worker,
+      completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : undefined
     };
   }
 

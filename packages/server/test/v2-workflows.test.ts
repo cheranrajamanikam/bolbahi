@@ -404,4 +404,40 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(mismatchRes.body.shouldContinueListening).toBe(true);
     expect(mismatchRes.body.currentQuestion).toContain('4 visits');
   });
+
+  it('16. Follow-up reminders support deterministic snooze and complete persistence (Feature 4)', async () => {
+    const seedRes = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'Sunita ke ghar gaye 7 mahine garbhwati hai kalyanpur gaon mein. agle hafte BP check karna hai.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect(seedRes.status).toBe(201);
+    const recId = seedRes.body.records[0].id;
+    await request(app)
+      .patch(`/api/records/${recId}`)
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ followUp: { text: 'BP checkup next week', relativeTime: 'Next week' } });
+
+    const actions1 = await request(app).get('/api/actions').set('x-bolbahi-access-code', accessCode);
+    expect(actions1.status).toBe(200);
+    const fu = actions1.body.followUps.find((f: any) => f.recordId === recId);
+    expect(fu).toBeTruthy();
+
+    const snoozeRes = await request(app)
+      .post(`/api/followups/${fu.id || recId}/snooze`)
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ snoozeDays: 2 });
+    expect(snoozeRes.status).toBe(200);
+    expect(snoozeRes.body.followUp.dueDateIso).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(snoozeRes.body.followUp.dueText).toContain('Snoozed (+2d');
+
+    const doneRes = await request(app)
+      .post(`/api/followups/${fu.id || recId}/complete`)
+      .set('x-bolbahi-access-code', accessCode);
+    expect(doneRes.status).toBe(200);
+    expect(doneRes.body.followUp.status).toBe('completed');
+  });
 });

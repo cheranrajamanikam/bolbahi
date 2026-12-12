@@ -47,6 +47,7 @@ export interface IDataStore {
   saveFollowUp(item: FollowUpItem): Promise<void>;
   listFollowUps(workerId?: string): Promise<FollowUpItem[]>;
   completeFollowUp(id: string): Promise<FollowUpItem | null>;
+  snoozeFollowUp(id: string, dueDateIso: string, dueText: string): Promise<FollowUpItem | null>;
 
   // Audit & Maintenance
   logAudit(entry: AuditLogInput): Promise<void>;
@@ -308,6 +309,20 @@ export class JsonFileDataStore implements IDataStore {
     return list[idx];
   }
 
+  public async snoozeFollowUp(id: string, dueDateIso: string, dueText: string): Promise<FollowUpItem | null> {
+    const list = this.readJson<FollowUpItem[]>(this.followupsFile);
+    const idx = list.findIndex((f) => f.id === id || f.recordId === id);
+    if (idx < 0) return null;
+    list[idx] = {
+      ...list[idx],
+      dueDateIso,
+      dueText,
+      status: 'pending'
+    };
+    this.writeJson(this.followupsFile, list);
+    return list[idx];
+  }
+
   public async logAudit(entry: AuditLogInput): Promise<void> {
     const list = this.readJson<Array<AuditLogInput & { createdAt: string }>>(this.auditFile);
     list.unshift({ ...entry, createdAt: new Date().toISOString() });
@@ -378,6 +393,7 @@ export class UnavailableDataStore implements IDataStore {
   public async saveFollowUp(): Promise<void> { this.fail(); }
   public async listFollowUps(): Promise<FollowUpItem[]> { this.fail(); }
   public async completeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
+  public async snoozeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
   public async logAudit(): Promise<void> { /* non-fatal when DB unavailable */ }
   public async deleteAllData(): Promise<void> { this.fail(); }
   public async checkConnection(): Promise<{ ok: boolean; pgvector: boolean; error?: string }> {

@@ -502,6 +502,18 @@ export async function completeFollowUp(id: string): Promise<{ followUp: FollowUp
   return safeJson(res);
 }
 
+export async function snoozeFollowUp(id: string, snoozeDays = 1): Promise<{ followUp: FollowUpItem }> {
+  const res = await apiFetch(`/followups/${encodeURIComponent(id)}/snooze`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snoozeDays })
+  });
+  if (!res.ok) {
+    throw new Error(`Could not snooze follow-up (${res.status})`);
+  }
+  return safeJson(res);
+}
+
 export async function getAajKaHisaab(date?: string): Promise<{
   date: string;
   visitsMentioned?: number;
