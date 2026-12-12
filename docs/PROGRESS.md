@@ -22,8 +22,8 @@
 | 14 | Voice Search (`show Sunita's visits`) | EXTENDED | **PASS** | `82/82` unit (`v2-workflows.test.ts` #23), `playwright-gate` (`voiceSearch=PASS`, 0 errors) | `core/types.ts`, `assistant-service.ts`, `web/api.ts`, `SpeakScreen.tsx` | Deterministic DB search spoken & shown; zero phantom visits |
 | 15 | Area Summary (Village/Location counts) | EXTENDED | **PASS** | `83/83` unit (`v2-workflows.test.ts` #24), `playwright-gate` (`areaSummary=PASS`, 0 errors) | `routes/api.ts`, `web/api.ts`, `RegisterScreen.tsx`, `DashboardScreen.tsx` | Village/area breakdown in Register (filterable) & Aaj Ka Hisaab |
 | 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **PASS** | `84/84` unit (`v2-workflows.test.ts` #25), `playwright-gate` (`spokenLangSwitch=PASS`, Sarvam STT `NOT VERIFIED: HTTP 402`) | `assistant-service.ts`, `SpeakScreen.tsx`, `App.tsx`, `web/api.ts` | Switches among supported languages (`hi`/`hinglish`/`kn`/`ta`/`te`/`ml`/`en`); honest msg for unsupported |
-| 17 | Big-Button Low-Text Mode | EXTENDED | **IN PROGRESS** | — | — | Toggle with larger targets (`>=54px`), icons, concise text |
-| 18 | Mutable Sound Cues | EXTENDED | **PENDING** | — | — | Listening/saved tones never overlapping TTS |
+| 17 | Big-Button Low-Text Mode | EXTENDED | **PASS** | `85/85` unit (`web.test.ts` #10), `playwright-gate` (`bigButtonLowText=PASS`, >=54px buttons) | `preferences.ts`, `index.css`, `App.tsx`, `SettingsScreen.tsx` | Toggleable 56px+ targets, icons, reduced descriptive text |
+| 18 | Mutable Sound Cues | EXTENDED | **IN PROGRESS** | — | — | Listening/saved WebAudio tones never overlapping TTS |
 | 19 | PWA + Offline Draft Queue | EXTENDED | **PENDING** | — | — | Manifest + SW + local queue sync & status |
 | 20 | Push Notifications | EXTENDED | **PENDING** | — | — | Local feasibility / HTTPS web-push check |
 | 21 | Authoritative Danger-Sign Flags | EXTENDED | **PENDING** | — | — | NHM/MoHFW source links, human review |

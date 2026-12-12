@@ -4,7 +4,7 @@ import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
 import { encodePcm16Wav } from '../src/audioEncoder';
-import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText, ROLE_TEMPLATES, getRoleTemplateConfig, setRoleTemplateConfig } from '../src/preferences';
+import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText, ROLE_TEMPLATES, getRoleTemplateConfig, setRoleTemplateConfig, getBigButtonModeConfig, setBigButtonModeConfig } from '../src/preferences';
 
 describe('Web App Test Suite', () => {
   it('1. Internationalization dictionary completeness', () => {
@@ -125,5 +125,18 @@ describe('Web App Test Suite', () => {
     }
     expect(setRoleTemplateConfig('ANM')).toBe('ANM');
     expect(getRoleTemplateConfig()).toBe('ANM');
+  });
+
+  it('10. Big-button low-text mode toggles cleanly in localStorage preferences', () => {
+    const store: Record<string, string> = {};
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; }
+    };
+    expect(getBigButtonModeConfig()).toBe(false);
+    expect(setBigButtonModeConfig(true)).toBe(true);
+    expect(getBigButtonModeConfig()).toBe(true);
+    expect(setBigButtonModeConfig(false)).toBe(false);
   });
 });

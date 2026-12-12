@@ -12,6 +12,7 @@ import { HealthDashboardScreen } from './screens/HealthDashboardScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
 import { SupervisorScreen } from './screens/SupervisorScreen';
+import { getBigButtonModeConfig, setBigButtonModeConfig } from './preferences';
 import {
   BeneficiaryRecord,
   DayCloseSummary,
@@ -126,6 +127,7 @@ export const App: React.FC = () => {
   const [unlockTtsNotice, setUnlockTtsNotice] = useState<string | null>(null);
   const [isLargePrint, setIsLargePrint] = useState(false);
   const [isHighContrast, setIsHighContrast] = useState(false);
+  const [isLowTextMode, setIsLowTextMode] = useState(() => getBigButtonModeConfig());
   const [isDarkMode, setIsDarkMode] = useState(() => getInitialTheme());
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -145,6 +147,7 @@ export const App: React.FC = () => {
   useEffect(() => { applyTheme(isDarkMode); }, [isDarkMode]);
   useEffect(() => { document.body.classList.toggle('large-print', isLargePrint); }, [isLargePrint]);
   useEffect(() => { document.body.classList.toggle('high-contrast', isHighContrast); }, [isHighContrast]);
+  useEffect(() => { setBigButtonModeConfig(isLowTextMode); }, [isLowTextMode]);
 
   useEffect(() => {
     getCurrentWorker().then((w) => { if (w) setWorker(w); }).catch(() => {});
@@ -496,6 +499,17 @@ export const App: React.FC = () => {
                 <Eye size={14} />
               </button>
               <button
+                type="button"
+                data-testid="low-text-mode-toggle"
+                aria-pressed={isLowTextMode}
+                onClick={() => setIsLowTextMode((v) => !v)}
+                style={{ background: isLowTextMode ? 'rgba(226,87,63,0.16)' : 'none', border: 'none', cursor: 'pointer', color: isLowTextMode ? '#E2573F' : 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800 }}
+                title="Big-Button Low-Text Mode"
+                aria-label="Toggle Big-Button Low-Text Mode"
+              >
+                BIG
+              </button>
+              <button
                 onClick={() => setIsDarkMode(d => !d)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 title={isDarkMode ? 'Light mode' : 'Dark mode'}
@@ -801,6 +815,8 @@ export const App: React.FC = () => {
             lang={lang}
             worker={worker}
             onLanguageChange={setLang}
+            isLowTextMode={isLowTextMode}
+            onLowTextModeChange={setIsLowTextMode}
             onDataChanged={refreshRecordsFromServer}
             onOpenAuthModal={() => setShowNavbarAuthModal(true)}
           />

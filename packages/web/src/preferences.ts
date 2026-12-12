@@ -126,3 +126,22 @@ export function setRoleTemplateConfig(role: RoleTemplateId): RoleTemplateId {
   }
   return safe;
 }
+
+const BIG_BUTTON_MODE_KEY = 'bolbahi_big_button_mode';
+
+export function getBigButtonModeConfig(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  return localStorage.getItem(BIG_BUTTON_MODE_KEY) === 'true';
+}
+
+export function setBigButtonModeConfig(enabled: boolean): boolean {
+  const val = Boolean(enabled);
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(BIG_BUTTON_MODE_KEY, val ? 'true' : 'false');
+  }
+  if (typeof document !== 'undefined') {
+    if (val) document.documentElement.setAttribute('data-low-text', 'true');
+    else document.documentElement.removeAttribute('data-low-text');
+  }
+  return val;
+}

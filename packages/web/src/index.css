@@ -1100,3 +1100,22 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Big-Button Low-Text Mode (Feature 17): larger tap targets, concise labels */
+html[data-low-text="true"] button,
+html[data-low-text="true"] .btn-primary,
+html[data-low-text="true"] .btn-secondary,
+html[data-low-text="true"] .btn-blue,
+html[data-low-text="true"] .btn-ghost {
+  min-height: 56px !important;
+  padding: 12px 18px !important;
+  font-size: 1.04rem !important;
+  font-weight: 700 !important;
+  gap: 10px !important;
+}
+
+html[data-low-text="true"] .page-header p.text-muted,
+html[data-low-text="true"] .studio-actions-grid button div > div:last-child,
+html[data-low-text="true"] .low-text-hide {
+  display: none !important;
+}
