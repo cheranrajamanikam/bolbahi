@@ -160,6 +160,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       place?: string;
       summary: string;
     }>;
+    areaSummary?: Array<{ area: string; totalCount: number; confirmedCount: number }>;
     deterministicDailySummary?: string;
   } | null>(null);
   const [readinessLabel, setReadinessLabel] = useState<string>('Checking...');
@@ -893,6 +894,22 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <div><strong style={{ color: '#E2573F' }}>{hisaab.openDangerFlags.length}</strong> <span style={{ color: 'var(--text-muted)' }}>open danger alerts</span></div>
                 <div><strong style={{ color: '#6366f1' }}>{hisaab.pendingFollowUps.length}</strong> <span style={{ color: 'var(--text-muted)' }}>pending follow-ups</span></div>
               </div>
+            </div>
+
+            <div data-testid="hisaab-area-summary" style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Village / Area Counts</div>
+              {hisaab.areaSummary && hisaab.areaSummary.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.86rem' }}>
+                  {hisaab.areaSummary.slice(0, 6).map((a) => (
+                    <div key={a.area} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span>{a.area}</span>
+                      <strong>{a.totalCount} ({a.confirmedCount} conf.)</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No locations recorded yet.</span>
+              )}
             </div>
           </div>
         ) : (

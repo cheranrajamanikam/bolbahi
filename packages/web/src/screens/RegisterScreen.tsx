@@ -92,6 +92,19 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
 
   const confirmedCount = allStoredRecords.filter((r) => r.status === 'confirmed').length;
   const incompleteCount = allStoredRecords.filter((r) => r.status !== 'confirmed').length;
+  const areaCounts = useMemo(() => {
+    const scoped = viewTab === 'confirmed'
+      ? allStoredRecords.filter((r) => r.status === 'confirmed')
+      : allStoredRecords;
+    const map = new Map<string, number>();
+    for (const r of scoped) {
+      const area = r.fields.place?.value?.trim() || 'Unspecified Village';
+      map.set(area, (map.get(area) || 0) + 1);
+    }
+    return Array.from(map.entries())
+      .map(([area, count]) => ({ area, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [allStoredRecords, viewTab]);
 
   const handleQuickConfirm = async (record: BeneficiaryRecord) => {
     setErrorMsg(null);
@@ -235,6 +248,26 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             <option value="name">Beneficiary Name (A–Z)</option>
           </select>
         </div>
+
+        {/* Village / Area Summary Strip (Feature 15) */}
+        {areaCounts.length > 0 && (
+          <div data-testid="register-area-summary" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+              Area Summary ({viewTab === 'confirmed' ? 'Confirmed' : 'All'}):
+            </span>
+            {areaCounts.map((ac) => (
+              <button
+                key={ac.area}
+                type="button"
+                onClick={() => setSearchQuery(ac.area === 'Unspecified Village' ? '' : (searchQuery === ac.area ? '' : ac.area))}
+                className={searchQuery === ac.area ? 'btn-primary' : 'btn-secondary'}
+                style={{ minHeight: 32, padding: '2px 10px', fontSize: '0.76rem' }}
+              >
+                {ac.area}: {ac.count}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Records Table */}

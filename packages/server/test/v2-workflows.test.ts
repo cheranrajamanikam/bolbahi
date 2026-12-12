@@ -731,4 +731,26 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(missTurn.body.searchResults).toEqual([]);
     expect(missTurn.body.reply.text).toMatch(/No saved visits found/i);
   });
+
+  it('24. Aaj Ka Hisaab includes deterministic village/area counts (Feature 15)', async () => {
+    const s = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'pehla ghar Sunita ke yahan gaye 7 mahine ki garbhwati hai Kalyanpur gaon mein. doosra ghar Kavita ke yahan gaye 2 saal ka bachha Rampur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    expect({ status: s.status, body: s.body }).toMatchObject({ status: 201 });
+    const rec1Id = s.body.records[0].id;
+    await request(app).post(`/api/records/${rec1Id}/confirm`).set('x-bolbahi-access-code', accessCode);
+
+    const hisaab = await request(app).get('/api/aaj-ka-hisaab').set('x-bolbahi-access-code', accessCode);
+    expect(hisaab.status).toBe(200);
+    expect(Array.isArray(hisaab.body.areaSummary)).toBe(true);
+    const kalyan = hisaab.body.areaSummary.find((a: any) => /Kalyanpur/i.test(a.area));
+    expect(kalyan).toBeTruthy();
+    expect(kalyan.totalCount).toBe(1);
+    expect(kalyan.confirmedCount).toBe(1);
+  });
 });

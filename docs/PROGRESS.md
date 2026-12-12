@@ -20,8 +20,8 @@
 | 12 | Role Templates (`ASHA`/`ANM`/`Anganwadi`) | EXTENDED | **PASS** | `80/80` unit (`web.test.ts` #9), `playwright-gate` (`roleTemplates=PASS`, 0 errors) | `preferences.ts`, `ReviewScreen.tsx`, `SettingsScreen.tsx`, `web.test.ts` | Config-driven selector (`ASHA` default) mapped strictly to real register fields |
 | 13 | Append-Only Record History | EXTENDED | **PASS** | `81/81` unit (`v2-workflows.test.ts` #22), `playwright-gate` (`recordHistory=PASS`, 0 errors) | `storage.ts`, `postgres-store.ts`, `routes/api.ts`, `web/api.ts`, `ReviewScreen.tsx` | Chronological append-only `audit_logs` + `corrections` timeline in Review |
 | 14 | Voice Search (`show Sunita's visits`) | EXTENDED | **PASS** | `82/82` unit (`v2-workflows.test.ts` #23), `playwright-gate` (`voiceSearch=PASS`, 0 errors) | `core/types.ts`, `assistant-service.ts`, `web/api.ts`, `SpeakScreen.tsx` | Deterministic DB search spoken & shown; zero phantom visits |
-| 15 | Area Summary (Village/Location counts) | EXTENDED | **IN PROGRESS** | — | — | Saved-record village counts in Register & Aaj Ka Hisaab |
-| 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **PENDING** | — | — | Switch among supported languages by voice |
+| 15 | Area Summary (Village/Location counts) | EXTENDED | **PASS** | `83/83` unit (`v2-workflows.test.ts` #24), `playwright-gate` (`areaSummary=PASS`, 0 errors) | `routes/api.ts`, `web/api.ts`, `RegisterScreen.tsx`, `DashboardScreen.tsx` | Village/area breakdown in Register (filterable) & Aaj Ka Hisaab |
+| 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **IN PROGRESS** | — | — | Switch among supported languages by voice |
 | 17 | Big-Button Low-Text Mode | EXTENDED | **PENDING** | — | — | Larger targets & concise icons |
 | 18 | Mutable Sound Cues | EXTENDED | **PENDING** | — | — | Listening/saved tones never overlapping TTS |
 | 19 | PWA + Offline Draft Queue | EXTENDED | **PENDING** | — | — | Manifest + SW + local queue sync & status |

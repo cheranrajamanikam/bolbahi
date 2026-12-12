@@ -241,6 +241,11 @@ async function main() {
     await page.waitForTimeout(600);
     const allText = await page.locator('main').innerText();
     assert(/Savita/i.test(allText) && /Meena/i.test(allText) && /Radha/i.test(allText), 'Missing visit in All Records');
+    if (extras.has('areasummary')) {
+      await page.getByTestId('register-area-summary').waitFor({ state: 'visible', timeout: 5000 });
+      const areaTxt = await page.getByTestId('register-area-summary').innerText();
+      assert(/Kalyanpur/i.test(areaTxt) && /Ramnagar/i.test(areaTxt), 'Register area summary missing Kalyanpur/Ramnagar');
+    }
     await page.getByRole('button', { name: /Officially Confirmed/i }).click();
     await page.waitForTimeout(500);
     const confText = await page.locator('main').innerText();
@@ -263,6 +268,10 @@ async function main() {
     await page.waitForTimeout(800);
     const sumText = await page.locator('main').innerText();
     assert(/Aaj Ka Hisaab/i.test(sumText) && /Beneficiary-Wise Summary/i.test(sumText), 'Aaj Ka Hisaab summary incomplete');
+    if (extras.has('areasummary')) {
+      await page.getByTestId('hisaab-area-summary').waitFor({ state: 'visible', timeout: 5000 });
+      result.checks.areaSummary = 'PASS';
+    }
     if (extras.has('share')) {
       await page.getByTestId('hisaab-privacy-notice').waitFor({ state: 'visible', timeout: 5000 });
       const waAnon = await page.getByTestId('hisaab-wa-link').getAttribute('href');

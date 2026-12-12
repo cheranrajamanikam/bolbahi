@@ -555,6 +555,7 @@ export async function getAajKaHisaab(date?: string): Promise<{
     place?: string;
     summary: string;
   }>;
+  areaSummary?: Array<{ area: string; totalCount: number; confirmedCount: number }>;
   deterministicDailySummary?: string;
   records: BeneficiaryRecord[];
 }> {

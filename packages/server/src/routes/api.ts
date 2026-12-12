@@ -1313,6 +1313,16 @@ export function createApiRouter(
       };
     });
 
+    const areaBuckets = new Map<string, { area: string; totalCount: number; confirmedCount: number }>();
+    for (const r of todayRecords) {
+      const area = r.fields.place?.value?.trim() || 'Unspecified Village';
+      const entry = areaBuckets.get(area) || { area, totalCount: 0, confirmedCount: 0 };
+      entry.totalCount++;
+      if (r.status === 'confirmed') entry.confirmedCount++;
+      areaBuckets.set(area, entry);
+    }
+    const areaSummary = Array.from(areaBuckets.values()).sort((a, b) => b.totalCount - a.totalCount);
+
     const deterministicSummaryObj = generateDayCloseSummary(
       latestSessionId || 'today',
       todayRecords,
@@ -1333,6 +1343,7 @@ export function createApiRouter(
       openDangerFlags,
       pendingFollowUps: followUps,
       beneficiarySummaries,
+      areaSummary,
       deterministicDailySummary: deterministicSummaryObj.spokenSummaryText,
       records: todayRecords
     });
