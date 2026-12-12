@@ -1252,6 +1252,60 @@ html[data-low-text="true"] .low-text-hide {
     opacity: 1 !important;
     transform: none !important;
   }
+  body::after {
+    animation: none !important;
+  }
+}
+
+/* ==========================================
+   19. PAPER DEPTH & DARK INK-GLOW LAYER
+   ========================================== */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.038;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] body::before {
+  opacity: 0.028;
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  inset: -8%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 24%, rgba(226, 87, 63, 0.10) 0%, transparent 45%),
+    radial-gradient(circle at 80% 72%, rgba(196, 134, 72, 0.11) 0%, transparent 48%);
+  animation: bolbahiPaperParallax 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-theme="dark"] body::after {
+  background:
+    radial-gradient(circle at 22% 22%, rgba(226, 87, 63, 0.18) 0%, transparent 48%),
+    radial-gradient(circle at 78% 76%, rgba(99, 102, 241, 0.14) 0%, transparent 50%),
+    radial-gradient(circle at 52% 48%, rgba(245, 158, 11, 0.06) 0%, transparent 55%);
+}
+
+@keyframes bolbahiPaperParallax {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-1.5%, 1.2%, 0) scale(1.03);
+  }
+}
+
+.studio-shell {
+  position: relative;
+  z-index: 1;
 }
 
 /* ==========================================
