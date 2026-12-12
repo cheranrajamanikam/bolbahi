@@ -24,3 +24,28 @@ export function computeEstimatedMinutesSaved(visitCount: number, minutesPerVisit
   const safeCount = Math.max(0, Math.floor(visitCount || 0));
   return safeCount * clampMinutesPerVisit(minutesPerVisit);
 }
+
+export function buildShareableHisaabText(
+  hisaab: {
+    date: string;
+    visitsMentioned?: number;
+    totalVisitEntries: number;
+    uniqueBeneficiariesCount: number;
+    confirmedCount: number;
+    incompleteCount: number;
+    awaitingReviewCount: number;
+    pendingFollowUps: Array<unknown>;
+    beneficiarySummaries?: Array<{ name: string; status: string; summary: string }>;
+  },
+  hideNames: boolean
+): string {
+  const header = `BolBahi — Aaj Ka Hisaab (${hisaab.date})`;
+  const counts = `Visits mentioned: ${hisaab.visitsMentioned ?? hisaab.totalVisitEntries} | Saved entries: ${hisaab.totalVisitEntries} | Confirmed: ${hisaab.confirmedCount} | Awaiting review: ${hisaab.awaitingReviewCount} | Incomplete drafts: ${hisaab.incompleteCount} | Pending follow-ups: ${hisaab.pendingFollowUps.length}`;
+  if (hideNames) {
+    return `${header}\n${counts}\n[Beneficiary names hidden for privacy]`;
+  }
+  const lines = (hisaab.beneficiarySummaries || []).slice(0, 12).map(
+    (b, idx) => `${idx + 1}. ${b.name} (${b.status}): ${b.summary}`
+  );
+  return lines.length > 0 ? `${header}\n${counts}\n\n${lines.join('\n')}` : `${header}\n${counts}`;
+}

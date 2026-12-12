@@ -5,6 +5,7 @@ import {
   acknowledgeDangerFlag,
   completeFollowUp,
   confirmFollowUp,
+  downloadAajKaHisaabPdf,
   getAajKaHisaab,
   getAiSummary,
   getHealthIntegrations,
@@ -37,10 +38,14 @@ import {
   BookOpen,
   ClipboardCheck,
   Activity,
-  Bell
+  Bell,
+  Share2,
+  Download,
+  ShieldAlert
 } from 'lucide-react';
 import { OdometerNumber } from '../components/OdometerNumber';
 import {
+  buildShareableHisaabText,
   computeEstimatedMinutesSaved,
   getMinutesPerVisitConfig,
   setMinutesPerVisitConfig
@@ -162,6 +167,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [audioFallbackNotice, setAudioFallbackNotice] = useState<string | null>(null);
   const [minutesPerVisit, setMinutesPerVisit] = useState<number>(() => getMinutesPerVisitConfig());
   const [editingMinutes, setEditingMinutes] = useState(false);
+  const [hideNamesOnShare, setHideNamesOnShare] = useState(true);
   const [aiSummaryState, setAiSummaryState] = useState<
     | { status: 'idle' }
     | { status: 'loading' }
@@ -308,6 +314,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const hisaabSpokenText = hisaab
     ? `Aaj Ka Hisaab for ${hisaab.date}. ${hisaab.visitsMentioned ?? hisaab.totalVisitEntries} visits mentioned, ${hisaab.totalVisitEntries} saved across ${hisaab.uniqueBeneficiariesCount} named beneficiaries. ${hisaab.confirmedCount} confirmed, ${hisaab.awaitingReviewCount} awaiting review, ${hisaab.incompleteCount} incomplete drafts, and ${hisaab.pendingFollowUps.length} pending follow-ups.`
     : '';
+
+  const shareText = hisaab ? buildShareableHisaabText(hisaab, hideNamesOnShare) : '';
+  const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+
+  const handleDownloadHisaabPdf = async () => {
+    setActionError(null);
+    try {
+      await downloadAajKaHisaabPdf(hideNamesOnShare, hisaab?.date);
+    } catch (e: any) {
+      setActionError(e.message || 'Could not export Aaj Ka Hisaab PDF');
+    }
+  };
 
   const weekDays = getWeekDays();
   const todayDate = new Date().getDate();
@@ -776,16 +794,63 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button onClick={() => handlePlaySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 36 }}>
+            <button onClick={() => handlePlaySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 44 }}>
               {isPlayingAudio ? <Square size={14} /> : <Volume2 size={14} />}
               <span>{isPlayingAudio ? 'Stop' : 'Listen'}</span>
             </button>
-            <button onClick={() => handleCopySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 36 }}>
+            <button onClick={() => handleCopySummary(shareText || hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 44 }}>
               <Copy size={14} /> {copiedMsg ? 'Copied' : 'Copy'}
             </button>
-            <button onClick={() => onNavigate('register')} className="btn-primary" style={{ minHeight: 36, background: '#E2573F', border: 'none' }}>
+            <button type="button" data-testid="hisaab-pdf-btn" onClick={handleDownloadHisaabPdf} className="btn-secondary" style={{ minHeight: 44 }}>
+              <Download size={14} /> PDF
+            </button>
+            {hisaab && (
+              <a
+                href={whatsappShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="hisaab-wa-link"
+                className="btn-secondary"
+                style={{ minHeight: 44, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <Share2 size={14} /> WhatsApp
+              </a>
+            )}
+            <button onClick={() => onNavigate('register')} className="btn-primary" style={{ minHeight: 44, background: '#E2573F', border: 'none' }}>
               <FileSpreadsheet size={14} /> Open Register
             </button>
+          </div>
+          <div
+            data-testid="hisaab-privacy-notice"
+            style={{
+              width: '100%',
+              marginTop: 8,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--glass-bg)',
+              border: '1px solid var(--glass-border)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              fontSize: '0.8rem'
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
+              <ShieldAlert size={14} color="#E2573F" />
+              Privacy Notice: Share beneficiary names only with authorized health supervisors over trusted channels.
+            </span>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="hisaab-hide-names-toggle"
+                checked={hideNamesOnShare}
+                onChange={(e) => setHideNamesOnShare(e.target.checked)}
+                style={{ width: 18, height: 18, accentColor: '#E2573F' }}
+              />
+              Hide beneficiary names when sharing
+            </label>
           </div>
           {audioFallbackNotice && (
             <div style={{ width: '100%' }}>

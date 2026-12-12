@@ -593,4 +593,27 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     const afterBuf = Buffer.from(confPdfAfter.body);
     expect(afterBuf.length).toBeGreaterThan(Buffer.from(confPdfBefore.body).length);
   });
+
+  it('20. Aaj Ka Hisaab PDF endpoint supports hideNames privacy mode cleanly (Feature 9)', async () => {
+    await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        transcript: 'Sunita ke ghar gaye 7 mahine garbhwati hai kalyanpur gaon mein.',
+        language: 'hinglish',
+        consentGiven: true
+      });
+    const anonRes = await request(app)
+      .get('/api/aaj-ka-hisaab.pdf?hideNames=true')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(anonRes.status).toBe(200);
+    expect(anonRes.headers['content-type']).toContain('application/pdf');
+    expect(Buffer.from(anonRes.body).slice(0, 5).toString()).toBe('%PDF-');
+
+    const fullRes = await request(app)
+      .get('/api/aaj-ka-hisaab.pdf?hideNames=false')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(fullRes.status).toBe(200);
+    expect(Buffer.from(fullRes.body).slice(0, 5).toString()).toBe('%PDF-');
+  });
 });

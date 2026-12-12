@@ -4,7 +4,7 @@ import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
 import { encodePcm16Wav } from '../src/audioEncoder';
-import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig } from '../src/preferences';
+import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText } from '../src/preferences';
 
 describe('Web App Test Suite', () => {
   it('1. Internationalization dictionary completeness', () => {
@@ -84,5 +84,24 @@ describe('Web App Test Suite', () => {
     expect(setMinutesPerVisitConfig(12)).toBe(12);
     expect(setMinutesPerVisitConfig(120)).toBe(60);
     expect(computeEstimatedMinutesSaved(3, 10)).toBe(30);
+  });
+
+  it('8. Shareable Aaj Ka Hisaab text redacts beneficiary names when hideNames is true', () => {
+    const sample = {
+      date: '2026-12-12',
+      visitsMentioned: 2,
+      totalVisitEntries: 2,
+      uniqueBeneficiariesCount: 2,
+      confirmedCount: 1,
+      incompleteCount: 1,
+      awaitingReviewCount: 0,
+      pendingFollowUps: [{ id: 'fu_1' }],
+      beneficiarySummaries: [{ name: 'Sunita Devi', status: 'confirmed', summary: 'pregnant woman' }]
+    };
+    const safe = buildShareableHisaabText(sample, true);
+    expect(safe).not.toContain('Sunita Devi');
+    expect(safe).toContain('Visits mentioned: 2');
+    const named = buildShareableHisaabText(sample, false);
+    expect(named).toContain('Sunita Devi');
   });
 });

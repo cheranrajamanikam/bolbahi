@@ -237,6 +237,20 @@ async function main() {
     await page.waitForTimeout(800);
     const sumText = await page.locator('main').innerText();
     assert(/Aaj Ka Hisaab/i.test(sumText) && /Beneficiary-Wise Summary/i.test(sumText), 'Aaj Ka Hisaab summary incomplete');
+    if (extras.has('share')) {
+      await page.getByTestId('hisaab-privacy-notice').waitFor({ state: 'visible', timeout: 5000 });
+      const waAnon = await page.getByTestId('hisaab-wa-link').getAttribute('href');
+      assert(waAnon && waAnon.startsWith('https://wa.me/?text='), 'Missing wa.me share link');
+      assert(!/Savita|Meena|Radha/i.test(decodeURIComponent(waAnon)), 'Hide-names default leaked beneficiary name in wa.me link');
+      const hisaabPdfPromise = page.waitForResponse((r) => r.url().includes('/api/aaj-ka-hisaab.pdf?hideNames=true') && r.status() === 200, { timeout: 15000 });
+      await page.getByTestId('hisaab-pdf-btn').click();
+      const hisaabPdf = await hisaabPdfPromise;
+      assert((await hisaabPdf.body()).slice(0, 5).toString() === '%PDF-', 'Aaj Ka Hisaab PDF binary invalid');
+      await page.getByTestId('hisaab-hide-names-toggle').uncheck();
+      const waNamed = await page.getByTestId('hisaab-wa-link').getAttribute('href');
+      assert(/Savita/i.test(decodeURIComponent(waNamed || '')), 'Unchecking hide-names should include beneficiary names');
+      result.checks.shareSummary = 'PASS';
+    }
     result.checks.aajKaHisaab = 'PASS';
 
     // Reload persistence
