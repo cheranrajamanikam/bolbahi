@@ -24,7 +24,7 @@
 | 16 | Spoken Language Switch (`Kannada mein bolo`) | EXTENDED | **PASS** | `84/84` unit (`v2-workflows.test.ts` #25), `playwright-gate` (`spokenLangSwitch=PASS`, Sarvam STT `NOT VERIFIED: HTTP 402`) | `assistant-service.ts`, `SpeakScreen.tsx`, `App.tsx`, `web/api.ts` | Switches among supported languages (`hi`/`hinglish`/`kn`/`ta`/`te`/`ml`/`en`); honest msg for unsupported |
 | 17 | Big-Button Low-Text Mode | EXTENDED | **PASS** | `85/85` unit (`web.test.ts` #10), `playwright-gate` (`bigButtonLowText=PASS`, >=54px buttons) | `preferences.ts`, `index.css`, `App.tsx`, `SettingsScreen.tsx` | Toggleable 56px+ targets, icons, reduced descriptive text |
 | 18 | Mutable Sound Cues | EXTENDED | **PASS** | `86/86` unit (`web.test.ts` #11), `playwright-gate` (`soundCues=PASS`, 0 errors) | `soundCues.ts`, `SpeakScreen.tsx`, `SettingsScreen.tsx`, `web.test.ts` | Mutable WebAudio tones for listening/saved; strict `isTtsSpeaking` guard |
-| 19 | PWA + Offline Draft Queue | EXTENDED | **IN PROGRESS** | — | — | Installable manifest + SW + deduped local queue + pending/synced status |
-| 20 | Push Notifications | EXTENDED | **PENDING** | — | — | Local feasibility / HTTPS web-push check |
-| 21 | Authoritative Danger-Sign Flags | EXTENDED | **PENDING** | — | — | NHM/MoHFW source links, human review |
+| 19 | PWA + Offline Draft Queue | EXTENDED | **PASS** | `86/86` unit (`web.test.ts` #3), `playwright-gate` (`pwaAndOfflineQueue=PASS`, 0 errors) | `manifest.webmanifest`, `sw.js`, `index.html`, `main.tsx`, `SpeakScreen.tsx` | Installable manifest + app-shell SW (never caches `/api/`) + deduped local sync |
+| 20 | Push Notifications | EXTENDED | **NOT VERIFIED** | — | — | Not executed locally: requires HTTPS origin + VAPID keys & external Web Push endpoint; generic text policy only |
+| 21 | Authoritative Danger-Sign Flags | EXTENDED | **IN PROGRESS** | — | — | Verify MoHFW/NHM source link, non-diagnostic disclaimer, human review gate |
 | — | Final Acceptance & Final Report | ACCEPTANCE | **PENDING** | — | `docs/audit/FINAL_REPORT.md` / `docs/FINAL_REPORT.md` | Full suite, bundle scan, `npm audit`, 7-lang journey |

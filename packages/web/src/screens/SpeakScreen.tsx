@@ -795,8 +795,15 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
               <span>{t.consentText}</span>
             </label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-              <span className={`badge ${isOnline ? 'badge-success' : 'badge-warning'}`}>
-                {isOnline ? 'Online' : 'Offline Draft Mode'}
+              <span
+                data-testid="sync-status-badge"
+                className={`badge ${!isOnline || offlineDrafts.length > 0 ? 'badge-warning' : 'badge-success'}`}
+              >
+                {!isOnline
+                  ? `Offline Draft Mode (${offlineDrafts.length} pending)`
+                  : offlineDrafts.length > 0
+                    ? `Pending Sync (${offlineDrafts.length})`
+                    : 'Synced (Online)'}
               </span>
               <span className="badge badge-neutral" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{sttBadge}</span>
               <button
@@ -1090,7 +1097,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
         {/* Right: Live Structured Records + Offline Draft Queue */}
         <div className="speak-side-pane" style={{ flex: 0.9, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14, position: 'sticky', top: 20 }}>
           {offlineDrafts.length > 0 && (
-            <div className="glass-panel" style={{ padding: 16, borderColor: 'var(--color-warning-border)' }}>
+            <div className="glass-panel" data-testid="offline-queue-panel" style={{ padding: 16, borderColor: 'var(--color-warning-border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <strong style={{ fontSize: '0.9rem' }}>Offline Draft Queue ({offlineDrafts.length})</strong>
                 <button

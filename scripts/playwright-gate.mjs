@@ -398,6 +398,28 @@ async function main() {
       result.checks.bigButtonLowText = 'PASS';
     }
 
+    if (extras.has('pwa')) {
+      const manRes = await fetch(`${BASE_URL}/manifest.webmanifest`);
+      assert(manRes.status === 200, 'manifest.webmanifest missing');
+      const manJson = await manRes.json();
+      assert(manJson.display === 'standalone' && manJson.short_name === 'BolBahi', 'manifest.webmanifest invalid');
+      const swRes = await fetch(`${BASE_URL}/sw.js`);
+      assert(swRes.status === 200, 'sw.js missing');
+
+      await page.locator('[data-nav="speak"]').click();
+      const consent = page.locator('input[type="checkbox"]').first();
+      if (!(await consent.isChecked())) await consent.check();
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.waitForTimeout(200);
+      await page.getByPlaceholder('Or type what happened in your visit...').fill('Geeta ke ghar gaye 6 mahine garbhwati Sitapur gaon mein.');
+      await page.getByRole('button', { name: 'Send and process' }).click();
+      await page.getByTestId('offline-queue-panel').waitFor({ state: 'visible', timeout: 5000 });
+      const syncPromise = page.waitForResponse((r) => r.url().includes('/api/sessions') && r.status() === 201, { timeout: 20000 });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await syncPromise;
+      result.checks.pwaAndOfflineQueue = 'PASS';
+    }
+
     // Cleanup test worker data
     await page.evaluate(() => fetch('/api/data', { method: 'DELETE', credentials: 'include' }));
   } finally {
