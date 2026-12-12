@@ -7,9 +7,9 @@
 | # | Feature | Tier | Status | Evidence | Files | Issues / Notes |
 |---|---|---|---|---|---|---|
 | 1 | Login Language Picker + Audio Instructions | CORE | **PASS** (non-EN UI `NOT VERIFIED` native speaker) | `70/70` unit (`web.test.ts` #6), `playwright-gate` (`loginLanguageAndAuth=PASS`) | `packages/web/src/i18n/*`, `App.tsx`, `SettingsScreen.tsx`, `api.ts`, `ttsPlayer.ts` | Non-English UI text awaits native speaker verification |
-| 2 | Integrity Counter (`Mentioned / Saved / Needs detail`) | CORE | **IN PROGRESS** | — | — | Speak screen dynamic counter + spoken readout + mismatch single-question prompt |
-| 3 | Evidence on Tap | CORE | **PENDING** | — | — | Tap field -> verbatim quote/offsets/status or "no supporting words found" |
-| 4 | To-Do + Reminder Cards | CORE | **PENDING** | — | — | Deterministic follow-up reminders (`Done`/`Snooze`) + spoken generic count |
+| 2 | Integrity Counter (`Mentioned / Saved / Needs detail`) | CORE | **PASS** | `71/71` unit (`v2-workflows.test.ts` #15), `playwright-gate` (`integrityCounter=PASS`, 0 errors) | `assistant-service.ts`, `SpeakScreen.tsx`, `v2-workflows.test.ts` | Live DB/extraction counts + spoken readout & mismatch prompt |
+| 3 | Evidence on Tap | CORE | **PASS** | `71/71` unit (`core.test.ts` #8), `playwright-gate` (`evidenceOnTap=PASS`, 0 errors) | `ReviewScreen.tsx`, `RegisterScreen.tsx`, `core.test.ts` | Exact segment/offsets or explicit `"No supporting words found"` |
+| 4 | To-Do + Reminder Cards | CORE | **IN PROGRESS** | — | — | Deterministic follow-up reminders (`Done`/`Snooze`) + spoken generic count |
 | 5 | Voice Due List (`kal kiske ghar jaana hai?`) | CORE | **PENDING** | — | — | Deterministic DB due-list lookup spoken & shown |
 | 6 | Time-Saved Counter | QUICK WIN | **PENDING** | — | — | Labelled estimate + configurable minutes/visit |
 | 7 | Spoken Commands (`undo` / `repeat` / `slower`) | QUICK WIN | **PENDING** | — | — | Undo confirms first & never alters confirmed records |

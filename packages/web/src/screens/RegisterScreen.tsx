@@ -6,7 +6,7 @@ import {
   confirmRecordApi,
   patchRecord
 } from '../api';
-import { BeneficiaryRecord } from '@bolbahi/core';
+import { BeneficiaryRecord, classifyRecordFieldIntegrity, FieldIntegrityEntry } from '@bolbahi/core';
 import {
   FileSpreadsheet,
   Printer,
@@ -357,6 +357,24 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
             <div style={{ padding: 14, borderRadius: 10, backgroundColor: 'var(--bg-subtle)', marginBottom: 14 }}>
               <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }}>ORIGINAL TRANSCRIPT SEGMENT</div>
               <p style={{ margin: 0, fontSize: '0.92rem' }}>“{selectedEvidence.segmentTranscript}”</p>
+            </div>
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>FIELD EVIDENCE CHECK</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {classifyRecordFieldIntegrity(selectedEvidence).map((entry: FieldIntegrityEntry) => (
+                  <div key={entry.field} style={{ padding: '8px 10px', borderRadius: 8, backgroundColor: 'var(--bg-subtle)', fontSize: '0.82rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span><strong>{entry.label}:</strong> {entry.valueDisplay}</span>
+                      <span className="badge badge-info">{entry.status}</span>
+                    </div>
+                    <div style={{ color: entry.quote && entry.status !== 'Missing' ? 'var(--text-secondary)' : 'var(--color-warning-text)', marginTop: 3 }}>
+                      {entry.quote && entry.status !== 'Missing'
+                        ? `“${entry.quote}”`
+                        : 'No supporting words found in transcript'}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
             {selectedEvidence.corrections.length > 0 && (
               <div style={{ marginBottom: 14 }}>

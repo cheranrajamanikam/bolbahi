@@ -18,6 +18,7 @@ import {
   BeneficiaryRecord,
   BeneficiaryType,
   classifyRecordFieldIntegrity,
+  FieldIntegrityEntry,
   FieldIntegrityStatus,
   formatFriendlyIssue,
   formatRecordForReadback,
@@ -69,6 +70,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const t = translations[lang] || translations.hi;
 
   const [activeHighlightQuote, setActiveHighlightQuote] = useState<string | null>(null);
+  const [tappedEvidence, setTappedEvidence] = useState<{ recordId: string; entry: FieldIntegrityEntry } | null>(null);
   const [readingRecordId, setReadingRecordId] = useState<string | null>(null);
   const [correctionInputs, setCorrectionInputs] = useState<Record<string, string>>({});
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
@@ -460,18 +462,40 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
                       <div className="grid-3" style={{ gap: 10 }}>
                         {classifyRecordFieldIntegrity(record).map((entry) => {
-                          const canHighlight = Boolean(entry.quote && entry.status !== 'Missing');
+                          const hasQuote = Boolean(entry.quote && entry.status !== 'Missing');
+                          const isTapped = tappedEvidence?.recordId === record.id && tappedEvidence.entry.field === entry.field;
                           return (
-                            <div
+                            <button
+                              type="button"
                               key={entry.field}
-                              onClick={() => canHighlight && entry.quote && setActiveHighlightQuote(entry.quote)}
-                              title={entry.reason || (canHighlight ? 'Click to highlight supporting words in transcript' : undefined)}
+                              data-testid="evidence-field-btn"
+                              aria-expanded={isTapped}
+                              aria-label={`${entry.label}: ${entry.valueDisplay}. Status ${entry.status}. Tap to inspect transcript evidence.`}
+                              onClick={() => {
+                                if (isTapped) {
+                                  setTappedEvidence(null);
+                                  setActiveHighlightQuote(null);
+                                } else {
+                                  setTappedEvidence({ recordId: record.id, entry });
+                                  setActiveHighlightQuote(hasQuote && entry.quote ? entry.quote : null);
+                                }
+                              }}
+                              title={entry.reason || (hasQuote ? 'Tap to view exact transcript words' : 'Tap to check evidence status')}
                               style={{
+                                minHeight: 44,
+                                width: '100%',
+                                textAlign: 'left',
+                                font: 'inherit',
+                                color: 'inherit',
                                 padding: '10px 12px',
                                 borderRadius: 8,
-                                backgroundColor: 'var(--bg-subtle)',
-                                cursor: canHighlight ? 'pointer' : 'default',
-                                border: entry.confirmationRequired ? '1px solid var(--color-warning-border)' : '1px solid transparent'
+                                backgroundColor: isTapped ? 'var(--color-info-bg)' : 'var(--bg-subtle)',
+                                cursor: 'pointer',
+                                border: isTapped
+                                  ? '1.5px solid var(--accent-blue)'
+                                  : entry.confirmationRequired
+                                    ? '1px solid var(--color-warning-border)'
+                                    : '1px solid var(--border-subtle)'
                               }}
                             >
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
@@ -481,12 +505,16 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                 </span>
                               </div>
                               <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{entry.valueDisplay}</div>
-                              {entry.quote && entry.status !== 'Missing' && (
+                              {hasQuote && entry.quote ? (
                                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 3 }}>
                                   “{entry.quote}”
                                   {entry.offsets && entry.offsets[1] > entry.offsets[0]
                                     ? ` [${entry.offsets[0]}..${entry.offsets[1]}]`
                                     : ''}
+                                </div>
+                              ) : (
+                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 3, fontStyle: 'italic' }}>
+                                  Tap to check evidence
                                 </div>
                               )}
                               {entry.confirmationRequired && (
@@ -494,10 +522,71 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                   Confirmation required
                                 </div>
                               )}
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
+
+                      {tappedEvidence && tappedEvidence.recordId === record.id && (() => {
+                        const ev = tappedEvidence.entry;
+                        const hasQuote = Boolean(ev.quote && ev.status !== 'Missing');
+                        const verbatimSegment =
+                          hasQuote && ev.offsets && ev.offsets[1] > ev.offsets[0] && ev.offsets[1] <= record.segmentTranscript.length
+                            ? record.segmentTranscript.slice(ev.offsets[0], ev.offsets[1])
+                            : ev.quote;
+                        return (
+                          <div
+                            data-testid="evidence-tap-drawer"
+                            role="region"
+                            aria-label={`Transcript evidence for ${ev.label}`}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: 10,
+                              backgroundColor: 'var(--bg-elevated)',
+                              border: '1px solid var(--border-strong)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <strong style={{ fontSize: '0.86rem' }}>{ev.label}: {ev.valueDisplay}</strong>
+                                <span className={`badge ${INTEGRITY_BADGE_CLASS[ev.status]}`}>{ev.status}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTappedEvidence(null);
+                                  setActiveHighlightQuote(null);
+                                }}
+                                className="btn-ghost"
+                                style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}
+                              >
+                                Close
+                              </button>
+                            </div>
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                              {hasQuote && verbatimSegment ? (
+                                <>
+                                  <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Transcript segment: </span>
+                                  “{verbatimSegment}”
+                                  {ev.offsets && ev.offsets[1] > ev.offsets[0] ? ` (chars ${ev.offsets[0]}–${ev.offsets[1]})` : ''}
+                                </>
+                              ) : (
+                                <span style={{ color: 'var(--color-warning-text)', fontWeight: 600 }}>
+                                  No supporting words found in transcript
+                                </span>
+                              )}
+                            </div>
+                            {ev.reason && (
+                              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                                {ev.reason}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 

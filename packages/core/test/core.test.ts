@@ -262,6 +262,10 @@ describe('8. Reconciliation and Day-Close Summary', () => {
     expect(integrity1.find(e => e.field === 'name')?.status).toBe('Explicit');
     expect(integrity1.find(e => e.field === 'place')?.status).toBe('Uncertain');
     expect(integrity1.find(e => e.field === 'place')?.confirmationRequired).toBe(true);
+    const recMissing = extractor.extract('aaj ek garbhwati mahila ko dekha', [0, 32], 'sess_1', 'rec_miss');
+    const integrityMiss = classifyRecordFieldIntegrity(recMissing);
+    expect(integrityMiss.find(e => e.field === 'gestation')?.status).toBe('Missing');
+    expect(integrityMiss.find(e => e.field === 'gestation')?.quote).toBeUndefined();
 
     // Contradiction: newborn with gestation
     const recConflict = extractor.extract('Radha ka navjaat shishu 7 mahine ka hai.', [0, 41], 'sess_1', 'rec_c');
