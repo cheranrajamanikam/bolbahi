@@ -44,6 +44,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { OdometerNumber } from '../components/OdometerNumber';
+import { TiltCard } from '../components/TiltCard';
 import {
   buildShareableHisaabText,
   computeEstimatedMinutesSaved,
@@ -369,7 +370,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <div className="studio-home-grid" style={{ marginBottom: 20 }}>
 
             {/* ---- HERO TERRACOTTA CARD ---- */}
-            <div className="hero-terracotta-card" style={{ position: 'relative', overflow: 'hidden', padding: 28 }}>
+            <TiltCard maxTiltDeg={5.5} className="hero-terracotta-card" style={{ position: 'relative', overflow: 'hidden', padding: 28 }}>
               {/* Decorative background rings – z-index 0, pointer-events none */}
               <div style={{
                 position: 'absolute', right: -60, top: -60,
@@ -494,10 +495,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <span style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.7)', textAlign: 'center' }}>confirmed</span>
                 </div>
               </div>
-            </div>
+            </TiltCard>
 
             {/* ---- CALENDAR CARD ---- */}
-            <div className="glass-panel" style={{ padding: 22 }}>
+            <TiltCard maxTiltDeg={5.5} className="glass-panel" style={{ padding: 22 }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div>
                   <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
@@ -556,7 +557,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   )}
                 </div>
               )}
-            </div>
+            </TiltCard>
           </div>
 
           {/* ---- STATS ROW (4 glass cards) ---- */}
@@ -569,7 +570,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             ].map(stat => {
               const Icon = stat.icon;
               return (
-                <div key={stat.label} className="glass-panel" style={{ padding: '18px 20px' }}>
+                <TiltCard key={stat.label} maxTiltDeg={6.5} className="glass-panel" style={{ padding: '18px 20px' }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                       {stat.label}
@@ -580,7 +581,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     <OdometerNumber value={stat.value} />
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>{stat.sub}</div>
-                </div>
+                </TiltCard>
               );
             })}
           </div>
@@ -862,7 +863,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
         {hisaab ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-            <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+            <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Today's Counts</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {hisaab.visitsMentioned !== undefined && (
@@ -874,9 +875,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <div style={{ color: '#f59e0b', fontWeight: 600 }}>{hisaab.unnamedEntriesCount} missing name</div>
                 )}
               </div>
-            </div>
+            </TiltCard>
 
-            <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+            <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Services & Activities</div>
               {hisaab.servicesRecorded.length > 0 ? (
                 <ul style={{ paddingLeft: 18, margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
@@ -885,18 +886,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               ) : (
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No services recorded today.</span>
               )}
-            </div>
+            </TiltCard>
 
-            <div style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+            <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Needs Attention</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <div><strong style={{ color: '#f59e0b' }}>{hisaab.incompleteCount}</strong> <span style={{ color: 'var(--text-muted)' }}>incomplete records</span></div>
                 <div><strong style={{ color: '#E2573F' }}>{hisaab.openDangerFlags.length}</strong> <span style={{ color: 'var(--text-muted)' }}>open danger alerts</span></div>
                 <div><strong style={{ color: '#6366f1' }}>{hisaab.pendingFollowUps.length}</strong> <span style={{ color: 'var(--text-muted)' }}>pending follow-ups</span></div>
               </div>
-            </div>
+            </TiltCard>
 
-            <div data-testid="hisaab-area-summary" style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+            <TiltCard maxTiltDeg={6.0} data-testid="hisaab-area-summary" style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Village / Area Counts</div>
               {hisaab.areaSummary && hisaab.areaSummary.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.86rem' }}>
@@ -910,7 +911,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               ) : (
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No locations recorded yet.</span>
               )}
-            </div>
+            </TiltCard>
           </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-muted)', padding: '12px 0' }}>

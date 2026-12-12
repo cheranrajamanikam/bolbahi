@@ -1243,6 +1243,28 @@ html[data-low-text="true"] .low-text-hide {
     animation: none !important;
     transform: none !important;
   }
+  .tilt-card {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* ==========================================
+   17. 3D TILT CARDS (<= 8 deg parallax)
+   ========================================== */
+.tilt-card {
+  transform-style: preserve-3d;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+  will-change: transform;
+}
+
+.tilt-card--active {
+  transition: transform 90ms ease-out, box-shadow 180ms ease;
+  box-shadow: 0 18px 38px -12px rgba(45, 24, 14, 0.22);
+}
+
+[data-theme="dark"] .tilt-card--active {
+  box-shadow: 0 20px 42px -12px rgba(0, 0, 0, 0.55);
 }
 
 /* ==========================================
