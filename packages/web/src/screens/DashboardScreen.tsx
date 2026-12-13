@@ -164,7 +164,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     areaSummary?: Array<{ area: string; totalCount: number; confirmedCount: number }>;
     deterministicDailySummary?: string;
   } | null>(null);
-  const [readinessLabel, setReadinessLabel] = useState<string>('Checking...');
+  const [readinessState, setReadinessState] = useState<'checking' | 'ready' | 'offline'>(
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'checking'
+  );
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioFallbackNotice, setAudioFallbackNotice] = useState<string | null>(null);
   const [minutesPerVisit, setMinutesPerVisit] = useState<number>(() => getMinutesPerVisitConfig());
@@ -191,20 +193,35 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
   };
 
-  useEffect(() => {
-    loadDashboardData();
+  const checkReadiness = () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setReadinessState('offline');
+      return;
+    }
     getHealthIntegrations()
       .then((res) => {
-        const stt = res.integrations.sarvamStt?.status;
         const db = res.integrations.postgres?.status;
-        setReadinessLabel(
-          stt === 'HEALTHY'
-            ? `Sarvam STT · ${db === 'HEALTHY' ? 'PostgreSQL' : 'Local Store'}`
-            : `Browser Voice · ${db === 'HEALTHY' ? 'PostgreSQL' : 'Local Store'}`
-        );
+        const backendOk = res.integrations.backend?.status !== 'UNAVAILABLE';
+        setReadinessState(backendOk && db !== 'UNAVAILABLE' ? 'ready' : 'offline');
       })
-      .catch(() => setReadinessLabel('Offline / Local Mode'));
+      .catch(() => setReadinessState('offline'));
+  };
+
+  useEffect(() => {
+    loadDashboardData();
+    checkReadiness();
   }, [records]);
+
+  useEffect(() => {
+    const onOnline = () => checkReadiness();
+    const onOffline = () => setReadinessState('offline');
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const effectiveSessionId = sessionId || hisaab?.latestSessionId || null;
 
@@ -333,6 +350,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const todayDate = new Date().getDate();
   const todayMonth = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
   const greeting = getTimeGreeting();
+  const statusDotColor =
+    readinessState === 'ready' ? '#22c55e' : readinessState === 'offline' ? '#ef4444' : '#f59e0b';
+  const statusText =
+    readinessState === 'ready' ? 'Ready' : readinessState === 'offline' ? 'Offline' : 'Checking...';
 
   return (
     <div className="page-container" style={{ maxWidth: 1100, margin: '0 auto' }}>
@@ -355,14 +376,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 )}
               </p>
             </div>
-            <span style={{
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-              fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-muted)',
-              background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
-              borderRadius: 20, padding: '5px 12px', backdropFilter: 'blur(12px)'
-            }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
-              {readinessLabel}
+            <span
+              data-testid="home-status-badge"
+              aria-live="polite"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-muted)',
+                background: 'var(--glass-bg)', border: '1px solid var(--glass-border)',
+                borderRadius: 20, padding: '5px 12px', backdropFilter: 'blur(12px)'
+              }}
+            >
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: statusDotColor, display: 'inline-block' }} />
+              {statusText}
             </span>
           </div>
 

@@ -13,6 +13,7 @@ describe('Web App Test Suite', () => {
     const enKeys = Object.keys(translations.en);
 
     expect(hiKeys.length).toBe(enKeys.length);
+    expect(translations.en.navAccuracy).toBe('About & limits');
     for (const key of hiKeys) {
       expect(enKeys).toContain(key);
       expect((translations.hi as any)[key]).toBeTruthy();

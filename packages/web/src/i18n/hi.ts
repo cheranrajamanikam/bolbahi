@@ -9,7 +9,7 @@ export const hi: TranslationDictionary = {
   navDashboard: 'आज का हिसाब',
   navRegister: 'पक्का रजिस्टर',
   navMemory: 'मेमोरी',
-  navAccuracy: 'सटीकता व सीमाएं',
+  navAccuracy: 'परिचय व सीमाएं',
   accessCode: 'एक्सेस कोड',
   saveCode: 'कोड सुरक्षित करें',
   codePlaceholder: 'एक्सेस कोड दर्ज करें',

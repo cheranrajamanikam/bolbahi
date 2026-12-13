@@ -42,6 +42,10 @@ import {
   Moon,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Menu,
+  X,
+  SlidersHorizontal,
   Key,
   Volume2,
   Square
@@ -109,7 +113,7 @@ interface DockItem {
   label: string;
   icon: React.FC<any>;
   badge?: number;
-  section: 'main' | 'workspace' | 'system';
+  section: 'main' | 'more' | 'advanced' | 'footer';
 }
 
 export const App: React.FC = () => {
@@ -127,6 +131,8 @@ export const App: React.FC = () => {
   const [isDarkMode, setIsDarkMode] = useState(() => getInitialTheme());
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
 
   const [session, setSession] = useState<Session | null>(null);
@@ -161,6 +167,15 @@ export const App: React.FC = () => {
       localStorage.removeItem('bolbahi_high_contrast');
     }
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     getCurrentWorker().then((w) => { if (w) setWorker(w); }).catch(() => {});
@@ -265,6 +280,7 @@ export const App: React.FC = () => {
 
   const navigate = useCallback((screen: AppScreen) => {
     setCurrentScreen(screen);
+    setMobileMenuOpen(false);
   }, []);
 
   const dockItems: DockItem[] = [
@@ -273,17 +289,20 @@ export const App: React.FC = () => {
     { id: 'review', label: t.navReview, icon: ClipboardCheck, badge: pendingReviewCount || undefined, section: 'main' },
     { id: 'summary', label: t.navDashboard, icon: BarChart3, section: 'main' },
     { id: 'register', label: t.navRegister, icon: BookOpen, section: 'main' },
-    { id: 'supervisor', label: 'Supervisor', icon: UserCheck, section: 'workspace' },
-    { id: 'memory', label: t.navMemory, icon: Database, section: 'workspace' },
-    { id: 'accuracy', label: t.navAccuracy, icon: ShieldAlert, section: 'workspace' },
-    { id: 'health', label: 'API Health', icon: Wifi, section: 'workspace' },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: pendingReviewCount || undefined, section: 'system' },
-    { id: 'settings', label: 'Settings', icon: Settings, section: 'system' },
+    { id: 'supervisor', label: 'Supervisor', icon: UserCheck, section: 'more' },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: pendingReviewCount || undefined, section: 'more' },
+    { id: 'settings', label: 'Settings', icon: Settings, section: 'more' },
+    { id: 'health', label: 'API Health', icon: Wifi, section: 'advanced' },
+    { id: 'memory', label: t.navMemory, icon: Database, section: 'advanced' },
+    { id: 'accuracy', label: t.navAccuracy, icon: ShieldAlert, section: 'footer' },
   ];
 
   const mainItems = dockItems.filter(d => d.section === 'main');
-  const workspaceItems = dockItems.filter(d => d.section === 'workspace');
-  const systemItems = dockItems.filter(d => d.section === 'system');
+  const moreItems = dockItems.filter(d => d.section === 'more');
+  const advancedItems = dockItems.filter(d => d.section === 'advanced');
+  const footerNavItems = dockItems.filter(d => d.section === 'footer');
+  const isAdvancedActive = currentScreen === 'health' || currentScreen === 'memory';
+  const effectiveCollapsed = dockCollapsed && !mobileMenuOpen;
 
   const workerInitial = worker?.name ? worker.name[0].toUpperCase() : '?';
   const greeting = getTimeGreeting();
@@ -333,8 +352,16 @@ export const App: React.FC = () => {
       data-theme={isDarkMode ? 'dark' : undefined}
       style={{ position: 'relative' }}
     >
+      {mobileMenuOpen && (
+        <div
+          className="mobile-dock-backdrop"
+          data-testid="mobile-dock-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
       {/* ========== DOCK SIDEBAR ========== */}
-      <aside className={`studio-dock${dockCollapsed ? ' collapsed' : ''}`} aria-label="Navigation sidebar">
+      <aside className={`studio-dock${effectiveCollapsed ? ' collapsed' : ''}${mobileMenuOpen ? ' mobile-open' : ''}`} aria-label="Navigation sidebar">
         {/* Logo */}
         <div
           className="dock-logo"
@@ -350,16 +377,30 @@ export const App: React.FC = () => {
           }}>
             ब
           </div>
-          {!dockCollapsed && (
+          {!effectiveCollapsed && (
             <div>
               <div style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '-0.02em', color: 'var(--text-primary)', lineHeight: 1.2 }}>BolBahi</div>
               <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 500 }}>v1.2 · Field Assistant</div>
             </div>
           )}
+          <button
+            type="button"
+            className="mobile-dock-close"
+            data-testid="mobile-menu-close"
+            aria-label="Close navigation menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMobileMenuOpen(false);
+            }}
+          >
+            <X size={18} />
+          </button>
         </div>
 
         {/* Collapse toggle */}
         <button
+          type="button"
+          className="dock-collapse-btn"
           onClick={() => setDockCollapsed(c => !c)}
           aria-label={dockCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           style={{
@@ -376,23 +417,24 @@ export const App: React.FC = () => {
         {/* Greeting bar removed – greeting is shown in the page-header on the dashboard */}
 
         {/* Nav items */}
-        <nav style={{ flex: 1, overflowY: 'auto', padding: '8px 10px' }}>
+        <nav style={{ flex: 1, overflowY: 'auto', padding: '8px 10px', display: 'flex', flexDirection: 'column' }}>
           {/* MAIN */}
-          {!dockCollapsed && <div className="dock-section-label">MAIN</div>}
+          {!effectiveCollapsed && <div className="dock-section-label">MAIN</div>}
           {mainItems.map(item => {
             const isActive = currentScreen === item.id;
             const Icon = item.icon;
             return (
               <button
                 key={item.id}
+                type="button"
                 data-nav={item.id}
                 className={`dock-item${isActive ? ' active' : ''}`}
                 onClick={() => navigate(item.id as AppScreen)}
-                title={dockCollapsed ? item.label : undefined}
+                title={effectiveCollapsed ? item.label : undefined}
                 style={{ position: 'relative' }}
               >
                 <Icon size={18} />
-                {!dockCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                {!effectiveCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
                 {item.badge && item.badge > 0 && (
                   <span style={{
                     minWidth: 18, height: 18, borderRadius: 9,
@@ -400,9 +442,9 @@ export const App: React.FC = () => {
                     fontSize: '0.65rem', fontWeight: 700,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     padding: '0 4px',
-                    position: dockCollapsed ? 'absolute' : 'static',
-                    top: dockCollapsed ? 4 : undefined,
-                    right: dockCollapsed ? 4 : undefined
+                    position: effectiveCollapsed ? 'absolute' : 'static',
+                    top: effectiveCollapsed ? 4 : undefined,
+                    right: effectiveCollapsed ? 4 : undefined
                   }}>
                     {item.badge}
                   </span>
@@ -411,51 +453,116 @@ export const App: React.FC = () => {
             );
           })}
 
-          {/* WORKSPACE */}
-          {!dockCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>WORKSPACE</div>}
-          {dockCollapsed && <div style={{ height: 1, background: 'var(--glass-border)', margin: '10px 0' }} />}
-          {workspaceItems.map(item => {
+          {/* MORE */}
+          {!effectiveCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>MORE</div>}
+          {effectiveCollapsed && <div style={{ height: 1, background: 'var(--glass-border)', margin: '10px 0' }} />}
+          {moreItems.map(item => {
             const isActive = currentScreen === item.id;
             const Icon = item.icon;
             return (
               <button
                 key={item.id}
+                type="button"
                 data-nav={item.id}
                 className={`dock-item${isActive ? ' active' : ''}`}
                 onClick={() => navigate(item.id as AppScreen)}
-                title={dockCollapsed ? item.label : undefined}
+                title={effectiveCollapsed ? item.label : undefined}
+                style={{ position: 'relative' }}
               >
                 <Icon size={18} />
-                {!dockCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                {!effectiveCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                {item.badge && item.badge > 0 && (
+                  <span style={{
+                    minWidth: 18, height: 18, borderRadius: 9,
+                    background: '#E2573F', color: '#FFF',
+                    fontSize: '0.65rem', fontWeight: 700,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    padding: '0 4px',
+                    position: effectiveCollapsed ? 'absolute' : 'static',
+                    top: effectiveCollapsed ? 4 : undefined,
+                    right: effectiveCollapsed ? 4 : undefined
+                  }}>
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
 
-          {/* SYSTEM */}
-          {!dockCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>SYSTEM</div>}
-          {dockCollapsed && <div style={{ height: 1, background: 'var(--glass-border)', margin: '10px 0' }} />}
-          {systemItems.map(item => {
-            const isActive = currentScreen === item.id;
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                data-nav={item.id}
-                className={`dock-item${isActive ? ' active' : ''}`}
-                onClick={() => navigate(item.id as AppScreen)}
-                title={dockCollapsed ? item.label : undefined}
-              >
-                <Icon size={18} />
-                {!dockCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
-              </button>
-            );
-          })}
+          {/* ADVANCED (collapsed by default) */}
+          <div style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              data-testid="sidebar-advanced-toggle"
+              aria-expanded={advancedOpen}
+              aria-controls="sidebar-advanced-menu"
+              className={`dock-advanced-toggle${isAdvancedActive && !advancedOpen ? ' active-parent' : ''}`}
+              onClick={() => setAdvancedOpen((o) => !o)}
+              title={effectiveCollapsed ? 'Advanced' : undefined}
+            >
+              <SlidersHorizontal size={16} />
+              {!effectiveCollapsed && (
+                <>
+                  <span style={{ flex: 1 }}>Advanced</span>
+                  {isAdvancedActive && !advancedOpen && (
+                    <span
+                      aria-hidden="true"
+                      style={{ width: 7, height: 7, borderRadius: '50%', background: '#FFFFFF', flexShrink: 0 }}
+                    />
+                  )}
+                  {advancedOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                </>
+              )}
+            </button>
+            {advancedOpen && (
+              <div id="sidebar-advanced-menu" className="dock-advanced-group" data-testid="sidebar-advanced-menu">
+                {advancedItems.map(item => {
+                  const isActive = currentScreen === item.id;
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-nav={item.id}
+                      className={`dock-item${isActive ? ' active' : ''}`}
+                      onClick={() => navigate(item.id as AppScreen)}
+                      title={effectiveCollapsed ? item.label : undefined}
+                    >
+                      <Icon size={17} />
+                      {!effectiveCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* BOTTOM NAV: About & limits */}
+          <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.14)' }}>
+            {footerNavItems.map(item => {
+              const isActive = currentScreen === item.id;
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-nav={item.id}
+                  className={`dock-item${isActive ? ' active' : ''}`}
+                  onClick={() => navigate(item.id as AppScreen)}
+                  title={effectiveCollapsed ? item.label : undefined}
+                >
+                  <Icon size={18} />
+                  {!effectiveCollapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
         {/* Worker card at bottom */}
         <div style={{
           borderTop: '1px solid var(--glass-border)',
-          padding: dockCollapsed ? '10px 8px' : '10px 10px 8px',
+          padding: effectiveCollapsed ? '10px 8px' : '10px 10px 8px',
           display: 'flex',
           flexDirection: 'column',
           gap: 6
@@ -463,19 +570,22 @@ export const App: React.FC = () => {
           <button
             type="button"
             data-testid="sidebar-auth-btn"
-            onClick={() => setShowNavbarAuthModal(true)}
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setShowNavbarAuthModal(true);
+            }}
             title={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
             aria-label={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
             style={{
               width: '100%',
               minHeight: 44,
-              padding: dockCollapsed ? '6px' : '6px 8px',
+              padding: effectiveCollapsed ? '6px' : '6px 8px',
               borderRadius: 12,
               background: 'transparent',
               border: 'none',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: dockCollapsed ? 'center' : 'flex-start',
+              justifyContent: effectiveCollapsed ? 'center' : 'flex-start',
               gap: 10,
               cursor: 'pointer',
               textAlign: 'left'
@@ -499,7 +609,7 @@ export const App: React.FC = () => {
             >
               {worker ? workerInitial : <UserCheck size={14} />}
             </span>
-            {!dockCollapsed && (
+            {!effectiveCollapsed && (
               <span style={{ flex: 1, minWidth: 0 }}>
                 {worker ? (
                   <>
@@ -518,7 +628,7 @@ export const App: React.FC = () => {
           </button>
 
           {/* Theme & Language controls */}
-          {!dockCollapsed && (
+          {!effectiveCollapsed && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 4 }}>
               <button
                 type="button"
@@ -580,6 +690,16 @@ export const App: React.FC = () => {
         {/* Top bar on mobile */}
         <div className="studio-topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              data-testid="mobile-menu-btn"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((o) => !o)}
+              style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-primary)' }}
+            >
+              <Menu size={18} />
+            </button>
             <div style={{
               width: 30, height: 30, borderRadius: 8,
               background: 'linear-gradient(135deg, #E2573F, #B03A25)',

@@ -854,7 +854,7 @@ body {
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 14px;
   border: 1px solid transparent;
@@ -869,6 +869,60 @@ body {
 
 .dock-item:hover {
   background: rgba(255, 255, 255, 0.16);
+}
+
+.dock-advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 248, 242, 0.78);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.dock-advanced-toggle:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 250, 246, 0.96);
+}
+
+.dock-advanced-toggle:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
+.dock-advanced-toggle.active-parent {
+  background: rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.dock-advanced-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 2px 14px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.studio-dock.collapsed:not(.mobile-open) .dock-advanced-group {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+
+.mobile-dock-backdrop,
+.mobile-dock-close {
+  display: none;
 }
 
 /* ---- Hero card two-column → single-column at narrow widths ---- */
@@ -1025,6 +1079,41 @@ body {
   }
   .studio-dock {
     display: none;
+  }
+  .studio-dock.mobile-open {
+    display: flex;
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    bottom: 10px;
+    width: min(280px, calc(100vw - 24px));
+    height: auto;
+    z-index: 300;
+  }
+  .studio-dock.mobile-open .dock-collapse-btn {
+    display: none;
+  }
+  .mobile-dock-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.52);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 290;
+  }
+  .mobile-dock-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.1);
+    color: #FFFFFF;
+    cursor: pointer;
   }
   .studio-topbar {
     display: flex;

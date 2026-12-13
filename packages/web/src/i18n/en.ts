@@ -9,7 +9,7 @@ export const en: TranslationDictionary = {
   navDashboard: 'Aaj Ka Hisaab',
   navRegister: 'Register',
   navMemory: 'Memory',
-  navAccuracy: 'Accuracy & Limits',
+  navAccuracy: 'About & limits',
   accessCode: 'Access Code',
   saveCode: 'Save Code',
   codePlaceholder: 'Enter workspace access code',

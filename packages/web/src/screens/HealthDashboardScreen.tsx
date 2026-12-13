@@ -90,6 +90,18 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
 
   const keys = Object.keys(SERVICE_META);
   const healthyCount = results ? keys.filter((k) => results[k]?.status === 'HEALTHY').length : 0;
+  const sttRuntime =
+    results?.sarvamStt?.status === 'HEALTHY'
+      ? 'Sarvam STT (saaras:v3)'
+      : 'Browser Voice Fallback';
+  const storageRuntime =
+    results?.postgres?.activeStorageProvider === 'postgresql' || results?.postgres?.status === 'HEALTHY'
+      ? 'PostgreSQL'
+      : results?.postgres?.activeStorageProvider === 'json'
+        ? 'Local Store (JSON)'
+        : results?.postgres?.status === 'UNAVAILABLE'
+          ? 'Storage Unavailable'
+          : 'Local Store';
 
   return (
     <div className="page-container">
@@ -118,9 +130,14 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
 
       {results && (
         <div className="surface-card" style={{ marginBottom: 20, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <span style={{ fontWeight: 600 }}>
-            {healthyCount} of {keys.length} services HEALTHY
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 600 }}>
+              {healthyCount} of {keys.length} services HEALTHY
+            </span>
+            <span data-testid="diagnostics-runtime-badge" className="badge badge-info" style={{ fontSize: '0.76rem' }}>
+              {sttRuntime} · {storageRuntime}
+            </span>
+          </div>
           {lastChecked && (
             <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
               Last verified: {new Date(lastChecked).toLocaleTimeString()}
