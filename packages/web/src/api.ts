@@ -104,21 +104,37 @@ async function apiFetch(
   path: string,
   init: RequestInit = {},
   extraHeaders: Record<string, string> = {},
-  suppressAuthPrompt = false
+  suppressAuthPrompt = false,
+  timeoutMs = 25000
 ): Promise<Response> {
   const mergedHeaders = getHeaders({
     ...(init.headers as Record<string, string> | undefined),
     ...extraHeaders
   });
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...init,
-    credentials: 'include',
-    headers: mergedHeaders
-  });
-  if (res.status === 401 && !path.startsWith('/auth/') && !suppressAuthPrompt) {
-    notifyAuthRequired();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && timeoutMs > 0
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : undefined;
+  try {
+    const res = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      credentials: 'include',
+      headers: mergedHeaders,
+      ...(controller && !init.signal ? { signal: controller.signal } : {})
+    });
+    if (res.status === 401 && !path.startsWith('/auth/') && !suppressAuthPrompt) {
+      notifyAuthRequired();
+    }
+    return res;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new ApiError('Request timed out — please tap Retry.', 408, 'REQUEST_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-  return res;
 }
 
 /**
@@ -205,7 +221,7 @@ export async function getHealthIntegrations(): Promise<{
   }>;
   timestamp: string;
 }> {
-  const res = await apiFetch('/health/integrations');
+  const res = await apiFetch('/health/integrations', {}, {}, false, 45000);
   return safeJson(res);
 }
 
@@ -264,7 +280,7 @@ export async function transcribeChunk(
     method: 'POST',
     headers: { 'Content-Type': audioBlob.type || 'audio/wav' },
     body: audioBlob
-  });
+  }, {}, false, 45000);
   return safeJson(res);
 }
 
@@ -282,7 +298,8 @@ export async function synthesizeSpeech(
       body: JSON.stringify({ text, languageCode, pace })
     },
     {},
-    suppressAuthPrompt
+    suppressAuthPrompt,
+    15000
   );
   if (res.status === 401) {
     if (suppressAuthPrompt) {
@@ -339,7 +356,7 @@ export async function sendAssistantTurn(params: {
     method: 'POST',
     headers: extra,
     body: JSON.stringify(body)
-  });
+  }, {}, false, 45000);
   return safeJson(res);
 }
 
@@ -366,7 +383,7 @@ export async function createSession(data: {
     method: 'POST',
     headers: extra,
     body: JSON.stringify(body)
-  });
+  }, {}, false, 45000);
   return safeJson(res);
 }
 

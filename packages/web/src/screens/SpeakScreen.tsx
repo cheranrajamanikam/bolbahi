@@ -121,7 +121,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
 
   const [activeSessionId, setActiveSessionId] = useState<string | undefined>(undefined);
   const [conversationState, setConversationState] = useState<ConversationState>('IDLE');
-  const [handsFreeLoop, setHandsFreeLoop] = useState(true);
+  const [handsFreeLoop, setHandsFreeLoop] = useState(false);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [liveRecords, setLiveRecords] = useState<BeneficiaryRecord[]>([]);
   const [liveReconciliation, setLiveReconciliation] = useState<Reconciliation | null>(null);
@@ -247,6 +247,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
     if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
       audioContextRef.current.close().catch(() => {});
     }
+    audioContextRef.current = null;
   };
 
   const stopAudioPlayback = () => {
@@ -300,6 +301,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       setErrorMsg(t.consentText);
       return;
     }
+    stopAudioPlayback();
     unlockBrowserAudio();
     setErrorMsg(null);
     setFailedTranscript(null);
@@ -320,6 +322,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   };
 
   const startRecording = async () => {
+    stopAudioPlayback();
     setErrorMsg(null);
     setTranscript('');
     transcriptRef.current = '';

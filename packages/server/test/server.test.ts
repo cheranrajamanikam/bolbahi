@@ -494,4 +494,50 @@ describe('Bolbahi Server API Suite', () => {
     expect(h.body.storage).toBe('postgres-pgvector');
     expect(h.body.pool).toEqual({ totalCount: 3, idleCount: 3, waitingCount: 0 });
   });
+
+  it('16. runTranscriptPipeline deduplicates identical gestation duration mistakenly echoed into age for pregnant_woman', async () => {
+    const { runTranscriptPipeline } = await import('../src/ai-pipeline.js');
+    const fakeLlm = {
+      getConfiguredProviders: () => [{ provider: 'gemini', model: 'test-model' }],
+      complete: async () => ({
+        provider: 'gemini',
+        model: 'test-model',
+        content: JSON.stringify({
+          detectedLanguage: 'en',
+          visitsCount: 1,
+          candidates: [
+            {
+              beneficiaryName: 'Savita',
+              nameQuote: 'Savita',
+              beneficiaryType: 'pregnant_woman',
+              typeQuote: 'pregnant',
+              ageValue: 7,
+              ageUnit: 'months',
+              ageQuote: '7 months',
+              gestationValue: 7,
+              gestationUnit: 'months',
+              gestationQuote: '7 months pregnant',
+              villageOrLocation: 'Kalyanpur',
+              locationQuote: 'Kalyanpur',
+              sourceSpan: 'Savita, 7 months pregnant at Kalyanpur village'
+            }
+          ]
+        })
+      })
+    } as any;
+
+    const out = await runTranscriptPipeline({
+      transcript: 'Savita, 7 months pregnant at Kalyanpur village',
+      sessionId: 'sess_gest_dedupe',
+      workerId: 'default',
+      language: 'en',
+      llmService: fakeLlm
+    });
+
+    expect(out.records).toHaveLength(1);
+    expect(out.records[0].fields.gestation?.value).toEqual({ value: 7, unit: 'months', raw: '7 months pregnant' });
+    expect(out.records[0].fields.age).toBeUndefined();
+    expect(out.records[0].issues.some((i) => i.code === 'CONFLICTING_FIELDS')).toBe(false);
+    expect(out.records[0].status).toBe('ready_for_confirmation');
+  });
 });

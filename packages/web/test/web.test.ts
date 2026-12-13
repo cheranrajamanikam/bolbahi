@@ -178,5 +178,6 @@ describe('Web App Test Suite', () => {
     expect(classifyRequestFailure(new TypeError('Failed to fetch'), true)).toBe('offline');
     expect(classifyRequestFailure(new ApiError('Bad request', 400), false)).toBe('offline');
     expect(classifyRequestFailure(new ApiError('Invalid input', 400, 'INVALID_INPUT'), true)).toBe('server_error');
+    expect(classifyRequestFailure(new ApiError('Request timed out — please tap Retry.', 408, 'REQUEST_TIMEOUT'), true)).toBe('server_error');
   });
 });

@@ -240,6 +240,17 @@ RULES:
           segStart
         );
       }
+      // Prevent identical gestation duration (e.g. "7 months pregnant") from also being stored as pregnant woman's age
+      if (
+        fields.beneficiaryType?.value === 'pregnant_woman' &&
+        fields.gestation &&
+        fields.age &&
+        fields.age.value.unit !== 'years' &&
+        fields.age.value.value === fields.gestation.value.value &&
+        fields.age.value.unit === fields.gestation.value.unit
+      ) {
+        delete fields.age;
+      }
       if (cand.villageOrLocation) {
         fields.place = buildEvidence(transcript, cand.villageOrLocation, cand.locationQuote || cand.villageOrLocation, segStart);
       }
