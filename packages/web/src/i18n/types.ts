@@ -18,9 +18,6 @@ export interface TranslationDictionary {
   navRegister: string;
   navMemory: string;
   navAccuracy: string;
-  largePrint: string;
-  normalPrint: string;
-  highContrast: string;
   accessCode: string;
   saveCode: string;
   codePlaceholder: string;

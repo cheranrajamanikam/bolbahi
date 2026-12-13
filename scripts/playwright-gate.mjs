@@ -389,18 +389,6 @@ async function main() {
       result.checks.supervisorRoleGate = 'PASS';
     }
 
-    if (extras.has('lowtext')) {
-      await page.locator('[data-nav="settings"]').click();
-      await page.getByTestId('settings-low-text-toggle').waitFor({ state: 'visible', timeout: 5000 });
-      await page.getByTestId('settings-low-text-toggle').click();
-      const attr = await page.evaluate(() => document.documentElement.getAttribute('data-low-text'));
-      assert(attr === 'true', 'data-low-text attribute not enabled');
-      const btnBox = await page.getByTestId('settings-low-text-toggle').boundingBox();
-      assert(btnBox && btnBox.height >= 54, `Expected >=54px height in Big-Button mode, got ${btnBox?.height}`);
-      await page.getByTestId('settings-low-text-toggle').click();
-      result.checks.bigButtonLowText = 'PASS';
-    }
-
     if (extras.has('pwa')) {
       const manRes = await fetch(`${BASE_URL}/manifest.webmanifest`);
       assert(manRes.status === 200, 'manifest.webmanifest missing');

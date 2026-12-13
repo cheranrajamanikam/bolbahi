@@ -12,7 +12,6 @@ import { HealthDashboardScreen } from './screens/HealthDashboardScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
 import { SupervisorScreen } from './screens/SupervisorScreen';
-import { getBigButtonModeConfig, setBigButtonModeConfig } from './preferences';
 import {
   BeneficiaryRecord,
   DayCloseSummary,
@@ -41,8 +40,6 @@ import {
   Moon,
   ChevronLeft,
   ChevronRight,
-  Type,
-  Eye,
   Key,
   Volume2,
   Square
@@ -125,9 +122,6 @@ export const App: React.FC = () => {
   const t = getTranslation(lang);
   const [unlockSpeaking, setUnlockSpeaking] = useState(false);
   const [unlockTtsNotice, setUnlockTtsNotice] = useState<string | null>(null);
-  const [isLargePrint, setIsLargePrint] = useState(false);
-  const [isHighContrast, setIsHighContrast] = useState(false);
-  const [isLowTextMode, setIsLowTextMode] = useState(() => getBigButtonModeConfig());
   const [isDarkMode, setIsDarkMode] = useState(() => getInitialTheme());
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -145,9 +139,15 @@ export const App: React.FC = () => {
   const [unlockBusy, setUnlockBusy] = useState(false);
 
   useEffect(() => { applyTheme(isDarkMode); }, [isDarkMode]);
-  useEffect(() => { document.body.classList.toggle('large-print', isLargePrint); }, [isLargePrint]);
-  useEffect(() => { document.body.classList.toggle('high-contrast', isHighContrast); }, [isHighContrast]);
-  useEffect(() => { setBigButtonModeConfig(isLowTextMode); }, [isLowTextMode]);
+  useEffect(() => {
+    document.body.classList.remove('large-print', 'high-contrast');
+    document.documentElement.removeAttribute('data-low-text');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('bolbahi_big_button_mode');
+      localStorage.removeItem('bolbahi_large_print');
+      localStorage.removeItem('bolbahi_high_contrast');
+    }
+  }, []);
 
   useEffect(() => {
     getCurrentWorker().then((w) => { if (w) setWorker(w); }).catch(() => {});
@@ -442,88 +442,90 @@ export const App: React.FC = () => {
         {/* Worker card at bottom */}
         <div style={{
           borderTop: '1px solid var(--glass-border)',
-          padding: '10px 12px',
+          padding: dockCollapsed ? '10px 8px' : '10px 10px 8px',
           display: 'flex',
-          alignItems: 'center',
-          gap: 10
+          flexDirection: 'column',
+          gap: 6
         }}>
-          <div
+          <button
+            type="button"
+            data-testid="sidebar-auth-btn"
             onClick={() => setShowNavbarAuthModal(true)}
+            title={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
+            aria-label={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
             style={{
-              width: 32, height: 32, borderRadius: '50%',
-              background: worker ? 'linear-gradient(135deg, #E2573F, #B03A25)' : 'var(--bg-subtle)',
-              color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 700, fontSize: 14, cursor: 'pointer', flexShrink: 0,
-              border: '2px solid var(--glass-border)'
+              width: '100%',
+              minHeight: 44,
+              padding: dockCollapsed ? '6px' : '6px 8px',
+              borderRadius: 12,
+              background: 'transparent',
+              border: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: dockCollapsed ? 'center' : 'flex-start',
+              gap: 10,
+              cursor: 'pointer',
+              textAlign: 'left'
             }}
-            title={worker ? `${worker.name} · ${worker.role}` : 'Sign in'}
           >
-            {worker ? workerInitial : <UserCheck size={14} />}
-          </div>
+            <span
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                background: worker ? 'linear-gradient(135deg, #E2573F, #B03A25)' : 'var(--bg-subtle)',
+                color: worker ? '#FFF' : 'var(--text-primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 700,
+                fontSize: 14,
+                flexShrink: 0,
+                border: '2px solid var(--glass-border)'
+              }}
+            >
+              {worker ? workerInitial : <UserCheck size={14} />}
+            </span>
+            {!dockCollapsed && (
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {worker ? (
+                  <>
+                    <span style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {worker.name}
+                    </span>
+                    <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-muted)' }}>{worker.role}</span>
+                  </>
+                ) : (
+                  <span style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                    Sign in / Register
+                  </span>
+                )}
+              </span>
+            )}
+          </button>
+
+          {/* Theme & Language controls */}
           {!dockCollapsed && (
-            <div style={{ flex: 1, minWidth: 0 }}>
-              {worker ? (
-                <>
-                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {worker.name}
-                  </div>
-                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{worker.role}</div>
-                </>
-              ) : (
-                <button
-                  onClick={() => setShowNavbarAuthModal(true)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
-                >
-                  Sign in / Register
-                </button>
-              )}
-            </div>
-          )}
-          {/* Quick controls */}
-          {!dockCollapsed && (
-            <div style={{ display: 'flex', gap: 4 }}>
-              <button
-                onClick={() => setIsLargePrint(p => !p)}
-                style={{ background: isLargePrint ? 'rgba(226,87,63,0.16)' : 'none', border: 'none', cursor: 'pointer', color: isLargePrint ? '#E2573F' : 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                title={isLargePrint ? 'Normal print' : 'Large print (A+)'}
-                aria-label="Toggle large print"
-              >
-                <Type size={14} />
-              </button>
-              <button
-                onClick={() => setIsHighContrast(c => !c)}
-                style={{ background: isHighContrast ? 'rgba(226,87,63,0.16)' : 'none', border: 'none', cursor: 'pointer', color: isHighContrast ? '#E2573F' : 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                title={isHighContrast ? 'Standard contrast' : 'High contrast'}
-                aria-label="Toggle high contrast"
-              >
-                <Eye size={14} />
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 4 }}>
               <button
                 type="button"
-                data-testid="low-text-mode-toggle"
-                aria-pressed={isLowTextMode}
-                onClick={() => setIsLowTextMode((v) => !v)}
-                style={{ background: isLowTextMode ? 'rgba(226,87,63,0.16)' : 'none', border: 'none', cursor: 'pointer', color: isLowTextMode ? '#E2573F' : 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800 }}
-                title="Big-Button Low-Text Mode"
-                aria-label="Toggle Big-Button Low-Text Mode"
-              >
-                BIG
-              </button>
-              <button
                 onClick={() => setIsDarkMode(d => !d)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                style={{ background: 'none', border: '1px solid var(--glass-border)', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                 title={isDarkMode ? 'Light mode' : 'Dark mode'}
                 aria-label="Toggle dark mode"
               >
-                {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
+                {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
               </button>
               <div style={{ position: 'relative' }}>
                 <button
+                  type="button"
+                  data-testid="sidebar-lang-btn"
                   onClick={() => setShowLangMenu(m => !m)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4, borderRadius: 6, minWidth: 28, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700 }}
+                  style={{ background: 'none', border: '1px solid var(--glass-border)', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                   title="Change language"
+                  aria-label="Change language"
                 >
-                  <Globe size={14} />
+                  <Globe size={16} />
                 </button>
                 {showLangMenu && (
                   <div
@@ -574,11 +576,22 @@ export const App: React.FC = () => {
             <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-primary)' }}>BolBahi</span>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => setIsDarkMode(d => !d)} style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 8, padding: '5px 8px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-              {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
+            <button
+              type="button"
+              onClick={() => setIsDarkMode(d => !d)}
+              aria-label="Toggle dark mode"
+              style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-secondary)' }}
+            >
+              {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
             </button>
-            <button onClick={() => setShowNavbarAuthModal(true)} style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 8, padding: '5px 8px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-              <UserCheck size={15} />
+            <button
+              type="button"
+              data-testid="mobile-auth-btn"
+              onClick={() => setShowNavbarAuthModal(true)}
+              aria-label={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
+              style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-secondary)' }}
+            >
+              <UserCheck size={16} />
             </button>
           </div>
         </div>
@@ -815,8 +828,6 @@ export const App: React.FC = () => {
             lang={lang}
             worker={worker}
             onLanguageChange={setLang}
-            isLowTextMode={isLowTextMode}
-            onLowTextModeChange={setIsLowTextMode}
             onDataChanged={refreshRecordsFromServer}
             onOpenAuthModal={() => setShowNavbarAuthModal(true)}
           />

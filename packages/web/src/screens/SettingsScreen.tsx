@@ -8,7 +8,7 @@ import {
   unlockWorkspace
 } from '../api';
 import { WorkerProfile } from '@bolbahi/core';
-import { getBigButtonModeConfig, getMinutesPerVisitConfig, getRoleTemplateConfig, ROLE_TEMPLATES, RoleTemplateId, setBigButtonModeConfig, setMinutesPerVisitConfig, setRoleTemplateConfig } from '../preferences';
+import { getMinutesPerVisitConfig, getRoleTemplateConfig, ROLE_TEMPLATES, RoleTemplateId, setMinutesPerVisitConfig, setRoleTemplateConfig } from '../preferences';
 import { getSoundCuesEnabled, setSoundCuesEnabled } from '../soundCues';
 import {
   Database,
@@ -25,8 +25,6 @@ interface SettingsScreenProps {
   lang: Language;
   worker: WorkerProfile | null;
   onLanguageChange?: (lang: Language) => void;
-  isLowTextMode?: boolean;
-  onLowTextModeChange?: (enabled: boolean) => void;
   onDataChanged: () => void;
   onOpenAuthModal: () => void;
 }
@@ -35,8 +33,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   lang,
   worker,
   onLanguageChange,
-  isLowTextMode,
-  onLowTextModeChange,
   onDataChanged,
   onOpenAuthModal
 }) => {
@@ -46,8 +42,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [busy, setBusy] = useState<string | null>(null);
   const [minutesPerVisit, setMinutesPerVisit] = useState<number>(() => getMinutesPerVisitConfig());
   const [roleTemplate, setRoleTemplate] = useState<RoleTemplateId>(() => getRoleTemplateConfig());
-  const [localLowText, setLocalLowText] = useState<boolean>(() => isLowTextMode ?? getBigButtonModeConfig());
-  const lowTextActive = isLowTextMode ?? localLowText;
   const [soundCuesOn, setSoundCuesOn] = useState<boolean>(() => getSoundCuesEnabled());
 
   const handleLoadDemo = async () => {
@@ -305,27 +299,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-          <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Big-Button Low-Text Mode</div>
-              <div className="text-muted" style={{ fontSize: '0.8rem' }}>Larger 56px+ buttons with fewer descriptive words.</div>
-            </div>
-            <button
-              type="button"
-              data-testid="settings-low-text-toggle"
-              aria-pressed={lowTextActive}
-              onClick={() => {
-                const next = setBigButtonModeConfig(!lowTextActive);
-                setLocalLowText(next);
-                onLowTextModeChange?.(next);
-                setStatusMsg({ ok: true, text: `Big-Button Low-Text Mode ${next ? 'enabled' : 'disabled'}.` });
-              }}
-              className={lowTextActive ? 'btn-primary' : 'btn-secondary'}
-              style={{ minHeight: 44 }}
-            >
-              {lowTextActive ? 'Enabled (Large Targets)' : 'Enable Big Buttons'}
-            </button>
           </div>
           <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>

@@ -156,28 +156,7 @@
 }
 
 /* ==========================================
-   3. ACCESSIBILITY MODES
-   ========================================== */
-body.high-contrast {
-  --bg-app: #FFFFFF;
-  --bg-card: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --text-primary: #000000;
-  --text-secondary: #0F172A;
-  --text-muted: #1E293B;
-  --border-subtle: #000000;
-  --border-strong: #000000;
-  --border-khata: #000000;
-  --brand-blue: #000080;
-  --vermilion: #B91C1C;
-}
-
-body.large-print {
-  --base-font-size: 19px;
-}
-
-/* ==========================================
-   4. BASE RESET & TYPOGRAPHY
+   3. BASE RESET & TYPOGRAPHY
    ========================================== */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -1099,25 +1078,6 @@ body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-/* Big-Button Low-Text Mode (Feature 17): larger tap targets, concise labels */
-html[data-low-text="true"] button,
-html[data-low-text="true"] .btn-primary,
-html[data-low-text="true"] .btn-secondary,
-html[data-low-text="true"] .btn-blue,
-html[data-low-text="true"] .btn-ghost {
-  min-height: 56px !important;
-  padding: 12px 18px !important;
-  font-size: 1.04rem !important;
-  font-weight: 700 !important;
-  gap: 10px !important;
-}
-
-html[data-low-text="true"] .page-header p.text-muted,
-html[data-low-text="true"] .studio-actions-grid button div > div:last-child,
-html[data-low-text="true"] .low-text-hide {
-  display: none !important;
 }
 
 /* ==========================================
