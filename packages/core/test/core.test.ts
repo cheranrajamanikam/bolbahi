@@ -6,11 +6,13 @@ import {
   detectDangerSigns,
   segmentTranscript,
   RulesExtractor,
+  DANGER_RULES,
   detectRecordIssues,
   applyCorrection,
   undoLastCorrection,
   confirmRecord,
   reconcileSession,
+  classifyRecordFieldIntegrity,
   generateDayCloseSummary,
   formatRecordForReadback
 } from '../src/index.js';
@@ -85,6 +87,11 @@ describe('3. MoHFW Danger Sign Detection', () => {
     const text = 'Rekha ko koi bleeding nahi hai aur bukhar nahi hai.';
     const flags = detectDangerSigns(text, 0);
     expect(flags.length).toBe(0);
+  });
+
+  it('does NOT false-positive maternal bleeding on anemia ("khoon ki kami") or nose bleeding', () => {
+    expect(detectDangerSigns('Sunita ko khoon ki kami hai, IFA diya.', 0).length).toBe(0);
+    expect(detectDangerSigns('Rohan ko nose bleeding hui thi.', 0).length).toBe(0);
   });
 });
 
@@ -220,6 +227,14 @@ describe('8. Reconciliation and Day-Close Summary', () => {
     expect(recon.warning).toContain('Visited 3 houses mentioned, but 2 beneficiary records were extracted');
   });
 
+  it('counts records with status "incomplete" or "captured" in recordsIncomplete (B-06 regression)', () => {
+    const rec = extractor.extract('Uske ghar gaye jo garbhwati hai.', [0, 31], 'sess_1', 'rec_inc');
+    rec.issues = detectRecordIssues(rec, [rec]);
+    rec.status = 'incomplete';
+    const recon = reconcileSession([rec], 1);
+    expect(recon.recordsIncomplete).toBe(1);
+  });
+
   it('generates day-close summary with spoken text', () => {
     const rec1 = extractor.extract('Sunita ke ghar 7 mahine garbhwati, agle hafte aana hai.', [0, 50], 'sess_1', 'rec_1');
     confirmRecord(rec1, [rec1]);
@@ -237,5 +252,59 @@ describe('8. Reconciliation and Day-Close Summary', () => {
     const readback = formatRecordForReadback(rec);
     expect(readback).toContain('Laabharthi: Radha');
     expect(readback).toContain('14 din, chaudah din');
+  });
+
+  it('Fieldwork Integrity Engine classifies Explicit / Missing / Uncertain / Conflicting / Human-confirmed & detects duplicates', () => {
+    const rec1 = extractor.extract('Sunita ke ghar gaye 7 mahine garbhwati.', [0, 38], 'sess_1', 'rec_1');
+    rec1.fields.place = { value: 'Kalyanpur', offsets: [0, 0], quote: 'Kalyanpur', certainty: 'uncertain', provenance: 'ai_interpreted' };
+    rec1.issues = detectRecordIssues(rec1, [rec1]);
+
+    const integrity1 = classifyRecordFieldIntegrity(rec1);
+    expect(integrity1.find(e => e.field === 'name')?.status).toBe('Explicit');
+    expect(integrity1.find(e => e.field === 'place')?.status).toBe('Uncertain');
+    expect(integrity1.find(e => e.field === 'place')?.confirmationRequired).toBe(true);
+    const recMissing = extractor.extract('aaj ek garbhwati mahila ko dekha', [0, 32], 'sess_1', 'rec_miss');
+    const integrityMiss = classifyRecordFieldIntegrity(recMissing);
+    expect(integrityMiss.find(e => e.field === 'gestation')?.status).toBe('Missing');
+    expect(integrityMiss.find(e => e.field === 'gestation')?.quote).toBeUndefined();
+
+    // Contradiction: newborn with gestation
+    const recConflict = extractor.extract('Radha ka navjaat shishu 7 mahine ka hai.', [0, 41], 'sess_1', 'rec_c');
+    recConflict.fields.gestation = { value: { value: 7, unit: 'months', raw: '7 mahine' }, offsets: [24, 32], quote: '7 mahine', certainty: 'explicit' };
+    recConflict.issues = detectRecordIssues(recConflict, [recConflict]);
+    expect(recConflict.issues.some(i => i.code === 'CONFLICTING_FIELDS')).toBe(true);
+    const integrityC = classifyRecordFieldIntegrity(recConflict);
+    expect(integrityC.find(e => e.field === 'gestation')?.status).toBe('Conflicting');
+
+    // Duplicate + unresolved visits reconciliation
+    const recDup = extractor.extract('Sunita ke ghar gaye 7 mahine garbhwati.', [0, 38], 'sess_1', 'rec_2');
+    recDup.issues = detectRecordIssues(recDup, [rec1, recDup]);
+    const recon = reconcileSession([rec1, recDup], 3);
+    expect(recon.unresolvedVisitsCount).toBe(1);
+    expect(recon.duplicateRecordIds).toContain('rec_2');
+    expect(recon.ungroundedFieldsCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports natural English and Hindi voice corrections including undo for name and place', () => {
+    const rec = extractor.extract('Sunita 7 mahine garbhwati Kalyanpur gaon mein.', [0, 47], 'sess_1', 'rec_corr');
+    const { updatedRecord, correction } = applyCorrection(rec, 'Correction, her name is Savita, not Sunita', 'voice');
+    expect(correction.field).toBe('name');
+    expect(updatedRecord.fields.name?.value).toBe('Savita');
+
+    const { correction: placeCorr } = applyCorrection(updatedRecord, 'village is Ramnagar', 'voice');
+    expect(placeCorr.field).toBe('place');
+    expect(updatedRecord.fields.place?.value).toBe('Ramnagar');
+
+    undoLastCorrection(updatedRecord);
+    expect(updatedRecord.fields.place?.value).toBe('Kalyanpur');
+  });
+
+  it('9. Every Danger-Sign rule cites authoritative MoHFW/NHM guidelines and never diagnoses', () => {
+    expect(DANGER_RULES.length).toBeGreaterThanOrEqual(8);
+    for (const rule of DANGER_RULES) {
+      expect(rule.sourceUrl).toMatch(/^https:\/\/(.*\.)?(nhm|mohfw)\.gov\.in\//i);
+      expect(rule.guidanceText).toMatch(/MoHFW|ANM|refer/i);
+      expect(rule.guidanceText).not.toMatch(/\byou have\b|\bdiagnosed with\b/i);
+    }
   });
 });

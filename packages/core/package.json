@@ -8,7 +8,7 @@
     "build": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "eval": "tsx src/eval/runner.ts",
+    "eval": "npm run build && node dist/eval/runner.js",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

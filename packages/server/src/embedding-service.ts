@@ -89,7 +89,7 @@ export class EmbeddingService {
       model ||
       process.env.EMBEDDING_MODEL ||
       (this.provider === 'gemini'
-        ? 'text-embedding-004'
+        ? 'gemini-embedding-001'
         : this.provider === 'openai'
           ? 'text-embedding-3-small'
           : 'local-ngram-256');
@@ -111,6 +111,53 @@ export class EmbeddingService {
       model: this.model,
       configured: hasKey
     };
+  }
+
+  public async checkHealth(): Promise<{
+    status: 'HEALTHY' | 'DEGRADED' | 'UNAVAILABLE' | 'NOT_CONFIGURED';
+    configured: boolean;
+    latencyMs?: number;
+    detail?: string;
+    error?: string;
+  }> {
+    const st = this.getStatus();
+    if (this.provider === 'local') {
+      return { status: 'HEALTHY', configured: true, latencyMs: 1, detail: 'Provider: local (local-ngram-256)' };
+    }
+    if (!st.configured) {
+      return { status: 'NOT_CONFIGURED', configured: false, detail: `No valid key for ${this.provider} embeddings.` };
+    }
+    const t0 = Date.now();
+    if (this.provider === 'gemini') {
+      const key = this.getValidKey(process.env.GEMINI_API_KEY)!;
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:embedContent?key=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: `models/${this.model}`,
+            content: { parts: [{ text: 'health check' }] },
+            outputDimensionality: EMBEDDING_DIM
+          }),
+          signal: AbortSignal.timeout(8000)
+        });
+        const latencyMs = Date.now() - t0;
+        if (res.ok) {
+          return { status: 'HEALTHY', configured: true, latencyMs, detail: `Provider: gemini (${this.model})` };
+        }
+        const errBody = (await res.json().catch(() => ({}))) as any;
+        return {
+          status: res.status === 400 || res.status === 401 || res.status === 403 ? 'UNAVAILABLE' : 'DEGRADED',
+          configured: true,
+          latencyMs,
+          error: `HTTP ${res.status}: ${errBody?.error?.message || 'Embedding check failed'}`
+        };
+      } catch (err: any) {
+        return { status: 'UNAVAILABLE', configured: true, latencyMs: Date.now() - t0, error: err.message };
+      }
+    }
+    return { status: 'HEALTHY', configured: true, detail: `Provider: ${this.provider} (${this.model})` };
   }
 
   public async embed(text: string): Promise<EmbeddingResult> {

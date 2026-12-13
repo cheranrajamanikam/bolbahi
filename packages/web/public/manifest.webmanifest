@@ -1,0 +1,19 @@
+{
+  "name": "BolBahi — Aaj Ka Hisaab",
+  "short_name": "BolBahi",
+  "description": "Voice-first multilingual fieldwork companion for ASHA, ANM, and Anganwadi workers.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#E2573F",
+  "background_color": "#FAF6EF",
+  "lang": "hi",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

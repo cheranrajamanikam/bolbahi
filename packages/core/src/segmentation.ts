@@ -12,37 +12,39 @@ export interface TranscriptSegment {
   detectedName?: string;
 }
 
-// Multilingual visit split markers
+// Multilingual visit split markers (Unicode-aware boundaries so Indic scripts match cleanly)
+const B_START = '(?<![\\p{L}\\p{N}_])';
+const B_END = '(?![\\p{L}\\p{N}_])';
 const MULTILINGUAL_SPLIT_REGEX = new RegExp(
   '(' +
   // 1. Ordinal markers in English, Hindi, Kannada, Tamil, Telugu, Malayalam
-  '(?:\\b(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th)\\s+(?:house|visit|patient|home|case)\\b)' +
+  `(?:${B_START}(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th)\\s+(?:house|visit|patient|home|case)${B_END})` +
   '|' +
-  '(?:\\b(?:pehla|pehli|doosra|doosri|teesra|teesri|chautha|paanchwa|पहला|पहली|दूसरा|तीसरा)\\s+(?:ghar|visit|case|mahila|baccha|shishu|yahan|घर)?\\b)' +
+  `(?:${B_START}(?:pehla|pehli|doosra|doosri|teesra|teesri|chautha|paanchwa|पहला|पहली|दूसरा|दूसरी|तीसरा|तीसरी)\\s+(?:ghar|visit|case|mahila|baccha|shishu|yahan|घर)?${B_END})` +
   '|' +
-  '(?:\\b(?:modala|modalane|eradane|moorane|naalkane|ಮೊದಲನೇ|ಮೊದಲು|ಎರಡನೇ|ಮೂರನೇ|ನಾಲ್ಕನೇ)\\s+(?:mane|visit|case|ಮನೆ)?\\b)' +
+  `(?:${B_START}(?:modala|modalane|eradane|moorane|naalkane|ಮೊದಲನೇ|ಮೊದಲು|ಎರಡನೇ|ಮೂರನೇ|ನಾಲ್ಕನೇ)\\s+(?:mane|visit|case|ಮನೆ)?${B_END})` +
   '|' +
-  '(?:\\b(?:muthal|irandavathu|moondravathu|naangavathu|முதல்|இரண்டாவது|மூன்றாவது|நான்காவது)\\s+(?:veedu|visit|வீடு)?\\b)' +
+  `(?:${B_START}(?:muthal|irandavathu|moondravathu|naangavathu|முதல்|இரண்டாவது|மூன்றாவது|நான்காவது)\\s+(?:veedu|visit|வீடு)?${B_END})` +
   '|' +
-  '(?:\\b(?:modati|rendava|moodava|naalugava|మొదటి|రెండవ|మూడవ|నాలుగవ)\\s+(?:illu|visit|ఇల్లు)?\\b)' +
+  `(?:${B_START}(?:modati|rendava|moodava|naalugava|మొదటి|రెండవ|మూడవ|నాలుగవ)\\s+(?:illu|visit|ఇల్లు)?${B_END})` +
   '|' +
-  '(?:\\b(?:onnamathe|randamathe|moonnamathe|naalamathe|ഒന്നാമത്തെ|രണ്ടാമത്തെ|മൂന്നാമത്തെ)\\s+(?:veedu|visit|വീട്)?\\b)' +
+  `(?:${B_START}(?:onnamathe|randamathe|moonnamathe|naalamathe|ഒന്നാമത്തെ|രണ്ടാമത്തെ|മൂന്നാമത്തെ)\\s+(?:veedu|visit|വീട്)?${B_END})` +
   '|' +
   // 2. Next / Then sequential markers
-  '(?:\\b(?:phir|next|uske\\s+baad|iske\\s+baad|फिर|इसके\\s+बाद)\\b)' +
+  `(?:${B_START}(?:phir|next|uske\\s+baad|iske\\s+baad|फिर|इसके\\s+बाद|उसके\\s+बाद)${B_END})` +
   '|' +
-  '(?:\\b(?:aamele|nantara|ಆಮೇಲೆ|ನಂತರ)\\b)' +
+  `(?:${B_START}(?:aamele|nantara|ಆಮೇಲೆ|ನಂತರ)${B_END})` +
   '|' +
-  '(?:\\b(?:aduthu|pinbu|அடுத்து|பின்பு)\\b)' +
+  `(?:${B_START}(?:aduthu|pinbu|அடுத்து|பின்பு)${B_END})` +
   '|' +
-  '(?:\\b(?:taruvatha|malli|తరువాత|మళ్ళీ)\\b)' +
+  `(?:${B_START}(?:taruvatha|malli|తరువాత|మళ్ళీ)${B_END})` +
   '|' +
-  '(?:\\b(?:pinne|shesham|പിന്നെ|ശേഷം)\\b)' +
+  `(?:${B_START}(?:pinne|shesham|പിന്നെ|ശേഷം)${B_END})` +
   '|' +
-  // 3. Person's home markers: "X ke ghar / yahan", "X avara mane", "X veettukku", "X intiki", "X veettil"
-  '(?:\\b[A-Za-z\u0900-\u0D7F]{2,20}\\s+(?:ke\\s+ghar|ke\\s+yahan|avara\\s+mane|veettukku|veettil|intiki|intilo)\\b)' +
+  // 3. Person's home markers: "X ke ghar / yahan", "X के घर / यहाँ", "X avara mane", "X veettukku", "X intiki", "X veettil"
+  `(?:${B_START}[A-Za-z\\u0900-\\u0D7F]{2,20}\\s+(?:ke\\s+ghar|ke\\s+yahan|के\\s+घर|के\\s+यहाँ|avara\\s+mane|veettukku|veettil|intiki|intilo)${B_END})` +
   ')',
-  'gi'
+  'giu'
 );
 
 export function segmentTranscript(fullTranscript: string): TranscriptSegment[] {

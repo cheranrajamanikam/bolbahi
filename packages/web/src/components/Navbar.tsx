@@ -11,8 +11,6 @@ import {
   BookOpen,
   Database,
   ShieldAlert,
-  Type,
-  Eye,
   Check,
   Sun,
   Moon,
@@ -22,17 +20,13 @@ import {
   LogOut
 } from 'lucide-react';
 
-export type Screen = 'dashboard' | 'speak' | 'review' | 'summary' | 'register' | 'memory' | 'accuracy' | 'health';
+export type Screen = 'dashboard' | 'speak' | 'review' | 'summary' | 'register' | 'supervisor' | 'memory' | 'accuracy' | 'health';
 
 interface NavbarProps {
   currentScreen: Screen;
   onSelectScreen: (screen: Screen) => void;
   lang: Language;
   onSelectLang: (lang: Language) => void;
-  isLargePrint: boolean;
-  onToggleLargePrint: () => void;
-  isHighContrast: boolean;
-  onToggleHighContrast: () => void;
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
   worker: WorkerProfile | null;
@@ -53,10 +47,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectScreen,
   lang,
   onSelectLang,
-  isLargePrint,
-  onToggleLargePrint,
-  isHighContrast,
-  onToggleHighContrast,
   isDarkMode,
   onToggleDarkMode,
   worker,
@@ -282,17 +272,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button onClick={onToggleDarkMode} style={controlStyle} aria-label="Toggle dark mode">
               {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-            <button onClick={onToggleLargePrint} style={{ ...controlStyle, fontWeight: isLargePrint ? 700 : 500 }} title="Large Print">
-              <Type size={14} />
-              <span>{isLargePrint ? 'A' : 'A+'}</span>
-            </button>
-            <button
-              onClick={onToggleHighContrast}
-              style={{ ...controlStyle, backgroundColor: isHighContrast ? 'var(--vermilion-light)' : 'var(--bg-subtle)' }}
-              title="High Contrast"
-            >
-              <Eye size={14} />
             </button>
             <button onClick={() => setShowCodeModal(true)} style={controlStyle} title="Server Access PIN">
               <Key size={14} />

@@ -14,15 +14,20 @@
     "test:web": "npm run test -w @bolbahi/web",
     "eval": "npm run eval -w @bolbahi/core",
     "typecheck": "npm run typecheck --workspaces",
-    "lint": "eslint packages/*/src",
+    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\"",
     "start": "npm run start -w @bolbahi/server",
-    "dev": "concurrently \"npm run dev -w @bolbahi/server\" \"npm run dev -w @bolbahi/web\""
+    "dev": "concurrently \"npm run dev -w @bolbahi/server\" \"npm run dev -w @bolbahi/web\"",
+    "start:all": "node scripts/start-local.mjs",
+    "demo:reset": "node scripts/reset-demo.mjs",
+    "demo:seed": "node scripts/seed-demo.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
     "concurrently": "^9.1.0",
     "eslint": "^9.15.0",
+    "playwright-core": "1.66.0",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^2.1.5"
   }
 }

@@ -2,6 +2,30 @@ export type BeneficiaryType = 'pregnant_woman' | 'newborn' | 'child';
 
 export type FieldProvenance = 'stated' | 'ai_interpreted' | 'missing' | 'conflicting';
 
+export type FieldIntegrityStatus =
+  | 'Explicit'
+  | 'Uncertain'
+  | 'Missing'
+  | 'Conflicting'
+  | 'Human-confirmed';
+
+export interface FieldIntegrityEntry {
+  field: string;
+  label: string;
+  valueDisplay: string;
+  status: FieldIntegrityStatus;
+  quote?: string;
+  offsets?: [number, number];
+  confirmationRequired: boolean;
+  reason?: string;
+}
+
+export interface ContradictionItem {
+  recordId: string;
+  field: string;
+  message: string;
+}
+
 export interface FieldEvidence<T = string> {
   value: T;
   offsets: [number, number]; // [start, end] in original transcript
@@ -42,7 +66,9 @@ export interface RecordIssue {
     | 'PRONOUN_ONLY'
     | 'IMPLAUSIBLE_GESTATION'
     | 'IMPLAUSIBLE_AGE'
-    | 'FUZZY_MATCH';
+    | 'FUZZY_MATCH'
+    | 'CONFLICTING_FIELDS'
+    | 'DUPLICATE_ENTRY';
   severity: IssueSeverity;
   field: string;
   message: string;
@@ -111,6 +137,7 @@ export type ConversationState =
   | 'TRANSCRIBING'
   | 'ANALYZING'
   | 'GENERATING_FOLLOWUP'
+  | 'SAVING'
   | 'CONFIRMING'
   | 'COMPLETED'
   | 'PAUSED'
@@ -120,6 +147,7 @@ export type ConversationState =
 export interface Session {
   id: string;
   workerId?: string;
+  idempotencyKey?: string;
   createdAt: string;
   consentGiven: boolean;
   language: SupportedLanguage;
@@ -143,6 +171,12 @@ export interface Reconciliation {
   recordsIncomplete: number;
   matches: boolean;
   warning?: string;
+  unresolvedVisitsCount?: number;
+  duplicateRecordIds?: string[];
+  contradictions?: ContradictionItem[];
+  ungroundedFieldsCount?: number;
+  missingRequiredFieldsCount?: number;
+  targetedFollowUps?: string[];
 }
 
 export interface FollowUpItem {
@@ -186,7 +220,7 @@ export interface MemoryItem {
   similarityScore?: number;
 }
 
-export type WorkerRole = 'ASHA' | 'ANM' | 'Anganwadi';
+export type WorkerRole = 'ASHA' | 'ANM' | 'Anganwadi' | 'Supervisor';
 
 export interface WorkerProfile {
   id: string;
@@ -198,8 +232,38 @@ export interface WorkerProfile {
   createdAt: string;
 }
 
+export interface DueListItem {
+  followUpId: string;
+  recordId: string;
+  name: string;
+  village: string;
+  reason: string;
+  dueText: string;
+  dueDateIso?: string;
+}
+
+export interface VoiceSearchResultItem {
+  recordId: string;
+  name: string;
+  status: string;
+  place?: string;
+  detail?: string;
+  createdAt?: string;
+  summary: string;
+}
+
 export interface AssistantAction {
-  type: 'extract_records' | 'save_partial' | 'confirm_record' | 'schedule_followup' | 'acknowledge_flag' | 'ask_clarification';
+  type:
+    | 'extract_records'
+    | 'save_partial'
+    | 'confirm_record'
+    | 'schedule_followup'
+    | 'acknowledge_flag'
+    | 'ask_clarification'
+    | 'correction_applied'
+    | 'speak_summary'
+    | 'due_list'
+    | 'voice_search';
   status: 'suggested' | 'attempted' | 'completed' | 'failed';
   description: string;
   recordId?: string;
@@ -214,4 +278,6 @@ export interface AssistantMessage {
   actions?: AssistantAction[];
   readbackText?: string;
   missingPrompts?: string[];
+  dueList?: DueListItem[];
+  searchResults?: VoiceSearchResultItem[];
 }

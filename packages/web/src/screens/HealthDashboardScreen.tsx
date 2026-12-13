@@ -17,6 +17,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { getHealthIntegrations } from '../api';
+import { formatLocalizedDate, formatLocalizedNumber, getTranslation, Language } from '../i18n';
 
 interface IntegrationResult {
   status: string;
@@ -25,6 +26,11 @@ interface IntegrationResult {
   error?: string;
   detail?: string;
   checkedAt: string;
+  activeStorageProvider?: string;
+  liveConnectionTest?: boolean;
+  migrationStatus?: string;
+  migrationVersion?: string | null;
+  lastSuccessfulConnectionAt?: string | null;
 }
 
 const SERVICE_META: Record<string, { label: string; description: string; icon: React.FC<any> }> = {
@@ -59,7 +65,8 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
+export const HealthDashboardScreen: React.FC<{ lang?: Language }> = ({ lang = 'en' }) => {
+  const t = getTranslation(lang);
   const [results, setResults] = useState<Record<string, IntegrationResult> | null>(null);
   const [loading, setLoading] = useState(false);
   const [lastChecked, setLastChecked] = useState<string | null>(null);
@@ -85,6 +92,18 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
 
   const keys = Object.keys(SERVICE_META);
   const healthyCount = results ? keys.filter((k) => results[k]?.status === 'HEALTHY').length : 0;
+  const sttRuntime =
+    results?.sarvamStt?.status === 'HEALTHY'
+      ? 'Sarvam STT (saaras:v3)'
+      : 'Browser Voice Fallback';
+  const storageRuntime =
+    results?.postgres?.activeStorageProvider === 'postgresql' || results?.postgres?.status === 'HEALTHY'
+      ? 'PostgreSQL'
+      : results?.postgres?.activeStorageProvider === 'json'
+        ? 'Local Store (JSON)'
+        : results?.postgres?.status === 'UNAVAILABLE'
+          ? 'Storage Unavailable'
+          : 'Local Store';
 
   return (
     <div className="page-container">
@@ -92,16 +111,16 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
         <div>
           <h2 style={{ fontSize: '1.7rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10 }}>
             <Wifi size={24} color="var(--brand-blue)" />
-            API & Infrastructure Health
+            {t.healthTitle}
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.94rem', marginTop: 4 }}>
-            Genuine live verification of AI providers, Sarvam STT/TTS, PostgreSQL + pgvector, embeddings, and authentication.
+            {t.healthSubtitle}
           </p>
         </div>
 
         <button onClick={runHealthCheck} disabled={loading} className="btn-primary">
           <RefreshCw size={16} className={loading ? 'spinner' : ''} style={loading ? { border: 'none' } : undefined} />
-          <span>{loading ? 'Testing All Integrations...' : 'Test All Integrations'}</span>
+          <span>{loading ? t.testingIntegrationsBtn : t.testIntegrationsBtn}</span>
         </button>
       </div>
 
@@ -113,12 +132,17 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
 
       {results && (
         <div className="surface-card" style={{ marginBottom: 20, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <span style={{ fontWeight: 600 }}>
-            {healthyCount} of {keys.length} services HEALTHY
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 600 }}>
+              {formatLocalizedNumber(healthyCount, lang)} / {formatLocalizedNumber(keys.length, lang)} {t.servicesHealthySuffix}
+            </span>
+            <span data-testid="diagnostics-runtime-badge" className="badge badge-info" style={{ fontSize: '0.76rem' }}>
+              {sttRuntime} · {storageRuntime}
+            </span>
+          </div>
           {lastChecked && (
             <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Last verified: {new Date(lastChecked).toLocaleTimeString()}
+              {t.lastVerifiedPrefix} {formatLocalizedDate(lastChecked, lang, { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
         </div>
@@ -150,8 +174,19 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
 
               {res && (
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border-rule)', paddingTop: 8 }}>
-                  <span><strong>Configured:</strong> {res.configured ? 'Yes' : 'No'}</span>
-                  {res.latencyMs !== undefined && <span><strong>Latency:</strong> {res.latencyMs}ms</span>}
+                  <span><strong>{t.configuredLabel}</strong> {res.configured ? t.yesLabel : t.noLabel}</span>
+                  {res.latencyMs !== undefined && <span><strong>{t.latencyLabel}</strong> {formatLocalizedNumber(res.latencyMs, lang)}ms</span>}
+                  {res.activeStorageProvider && <span><strong>{t.storageLabel}</strong> {res.activeStorageProvider}</span>}
+                  {res.liveConnectionTest !== undefined && <span><strong>{t.liveQueryLabel}</strong> {res.liveConnectionTest ? 'PASS' : 'FAIL'}</span>}
+                  {res.migrationStatus && (
+                    <span>
+                      <strong>Migrations:</strong> {res.migrationStatus}
+                      {res.migrationVersion ? ` (${res.migrationVersion})` : ''}
+                    </span>
+                  )}
+                  {res.lastSuccessfulConnectionAt && (
+                    <span><strong>Last OK:</strong> {new Date(res.lastSuccessfulConnectionAt).toLocaleTimeString()}</span>
+                  )}
                 </div>
               )}
               {res?.detail && <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>{res.detail}</p>}

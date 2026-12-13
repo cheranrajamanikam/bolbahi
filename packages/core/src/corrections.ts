@@ -12,6 +12,51 @@
 import { BeneficiaryRecord, Correction } from './types.js';
 import { parseNumberWordOrDigit } from './numbers.js';
 
+/**
+ * Extract structured name correction candidates ("Savita, not Sunita", "name is Savita not Sunita", "nahi Savita, Sunita nahi").
+ */
+export function extractCorrectionNames(text: string): { newName?: string; oldName?: string } {
+  const clean = text.trim();
+
+  // English: "her name is Savita, not Sunita" / "name is Savita not Sunita" / "Savita, not Sunita" / "Savita not Sunita"
+  const enNotMatch = clean.match(
+    /(?:(?:her|his|patient|beneficiary)?\s*name\s+(?:is|should be)\s+)?([A-Za-z\u0900-\u097F]{2,})\s*,?\s+not\s+([A-Za-z\u0900-\u097F]{2,})/i
+  );
+  if (enNotMatch) {
+    return { newName: enNotMatch[1], oldName: enNotMatch[2] };
+  }
+
+  // English: "not Sunita, her name is Savita" / "change Sunita to Savita"
+  const enReplaceMatch = clean.match(
+    /(?:change|replace|update)\s+([A-Za-z\u0900-\u097F]{2,})\s+(?:to|with)\s+([A-Za-z\u0900-\u097F]{2,})/i
+  );
+  if (enReplaceMatch) {
+    return { oldName: enReplaceMatch[1], newName: enReplaceMatch[2] };
+  }
+
+  // Hindi: "naam Sunita nahi Savita hai" / "Sunita nahi Savita"
+  const hiNahiMiddle = clean.match(
+    /(?:naam\s+)?([A-Za-z\u0900-\u097F]{2,})\s+nahi\s*,?\s*([A-Za-z\u0900-\u097F]{2,})(?:\s+hai)?/i
+  );
+  if (hiNahiMiddle && !/^(nahi|hai|naam|name)$/i.test(hiNahiMiddle[2])) {
+    return { oldName: hiNahiMiddle[1], newName: hiNahiMiddle[2] };
+  }
+
+  // Hindi: "nahi, Savita, Sunita nahi"
+  const nameNegMatch = clean.match(/(?:nahi\s*,?\s*)?([A-Za-z\u0900-\u097F]{2,})(?:,\s*|\s+)(?:nahi\s*,?\s*)?([A-Za-z\u0900-\u097F]{2,})\s+nahi/i);
+  if (nameNegMatch) {
+    return { newName: nameNegMatch[1], oldName: nameNegMatch[2] };
+  }
+
+  // Direct: "name is Savita" / "change name to Savita" / "naam Savita hai"
+  const direct = clean.match(/(?:naam\s+(?:hai\s+)?|name\s+(?:is|to)\s+)([A-Za-z\u0900-\u097F]{2,})/i);
+  if (direct) {
+    return { newName: direct[1] };
+  }
+
+  return {};
+}
+
 export function applyCorrection(
   record: BeneficiaryRecord,
   correctionText: string,
@@ -22,42 +67,28 @@ export function applyCorrection(
   let oldValue: any = null;
   let newValue: any = null;
 
-  // 1. Name correction pattern:
-  // "nahi, Savita, Sunita nahi", "Sunita nahi Savita", "naam Savita hai"
-  const nameNegMatch = text.match(/(?:nahi\s*,?\s*)?([A-Za-z\u0900-\u097F]+)(?:,\s*|\s+)(?:nahi\s*,?\s*)?([A-Za-z\u0900-\u097F]+)\s+nahi/i);
-  const nameDirectMatch = text.match(/(?:naam|name)\s+(?:hai\s+)?([A-Za-z\u0900-\u097F]+)/i);
-
-  if (nameNegMatch) {
+  // 1. Name correction patterns (English + Hindi/Hinglish)
+  const { newName, oldName } = extractCorrectionNames(text);
+  if (newName) {
     field = 'name';
     oldValue = record.fields.name?.value || null;
-    const candidate1 = nameNegMatch[1];
-    const candidate2 = nameNegMatch[2];
-    // In "Savita, Sunita nahi", candidate1 is the correct one, candidate2 is negated
-    const targetName = candidate1.toLowerCase() === (oldValue || '').toLowerCase() ? candidate2 : candidate1;
+    const targetName =
+      oldName && oldValue && newName.toLowerCase() === oldValue.toLowerCase()
+        ? oldName
+        : newName;
     newValue = targetName.charAt(0).toUpperCase() + targetName.slice(1).toLowerCase();
 
     record.fields.name = {
       value: newValue,
       offsets: record.fields.name?.offsets || [0, 0],
       quote: text,
-      certainty: 'explicit'
-    };
-  } else if (nameDirectMatch) {
-    field = 'name';
-    oldValue = record.fields.name?.value || null;
-    const raw = nameDirectMatch[1];
-    newValue = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
-
-    record.fields.name = {
-      value: newValue,
-      offsets: record.fields.name?.offsets || [0, 0],
-      quote: text,
-      certainty: 'explicit'
+      certainty: 'explicit',
+      provenance: 'stated'
     };
   }
 
-  // 2. Age correction: "umar 14 din hai", "age 14 days", "14 din umar hai"
-  const ageMatch = text.match(/(?:umar|age)\s*(?:hai\s*)?(\d+|ek|do|teen|chaar|paanch|chhe|saat|chaudah|pandrah)\s*(din|hafte|mahine|saal|days|weeks|months|years)?/i);
+  // 2. Age correction: "umar 14 din hai", "age is 14 days", "age 2 years"
+  const ageMatch = text.match(/(?:umar|age)\s*(?:is|hai)?\s*(\d+|ek|do|teen|chaar|paanch|chhe|saat|chaudah|pandrah)\s*(din|hafte|mahine|saal|days|weeks|months|years)?/i);
   if (ageMatch) {
     field = 'age';
     oldValue = record.fields.age?.value || null;
@@ -74,12 +105,13 @@ export function applyCorrection(
       value: newValue,
       offsets: record.fields.age?.offsets || [0, 0],
       quote: text,
-      certainty: 'explicit'
+      certainty: 'explicit',
+      provenance: 'stated'
     };
   }
 
-  // 3. Gestation correction: "gestation 7 mahine", "garbh 7 mahine", "28 hafte"
-  const gestMatch = text.match(/(?:gestation|garbh|garbhavastha)\s*(?:hai\s*)?(\d+|ek|do|teen|chaar|paanch|chhe|saat|aath)\s*(mahine|hafte|months|weeks)?/i);
+  // 3. Gestation correction: "gestation is 7 months", "garbh 7 mahine", "7 months pregnant"
+  const gestMatch = text.match(/(?:gestation|garbh|garbhavastha)\s*(?:is|hai)?\s*(\d+|ek|do|teen|chaar|paanch|chhe|saat|aath)\s*(mahine|hafte|months|weeks)?/i);
   if (gestMatch) {
     field = 'gestation';
     oldValue = record.fields.gestation?.value || null;
@@ -92,8 +124,26 @@ export function applyCorrection(
       value: newValue,
       offsets: record.fields.gestation?.offsets || [0, 0],
       quote: text,
-      certainty: 'explicit'
+      certainty: 'explicit',
+      provenance: 'stated'
     };
+  }
+
+  // 4. Place / village correction: "village is Ramnagar", "place is Kalyanpur", "gaon Ramnagar hai"
+  if (field === 'unknown') {
+    const placeMatch = text.match(/(?:village|place|location|gaon|kasba|ward)\s*(?:is|hai|to)?\s*([A-Za-z\u0900-\u097F][A-Za-z0-9\s\u0900-\u097F]{1,35}?)(?:\s*(?:,|\.|not\s|nahi|hai|$))/i);
+    if (placeMatch) {
+      field = 'place';
+      oldValue = record.fields.place?.value || null;
+      newValue = placeMatch[1].trim();
+      record.fields.place = {
+        value: newValue,
+        offsets: record.fields.place?.offsets || [0, 0],
+        quote: text,
+        certainty: 'explicit',
+        provenance: 'stated'
+      };
+    }
   }
 
   const correction: Correction = {
@@ -150,6 +200,17 @@ export function undoLastCorrection(record: BeneficiaryRecord): BeneficiaryRecord
       };
     } else {
       delete record.fields.gestation;
+    }
+  } else if (field === 'place') {
+    if (last.oldValue) {
+      record.fields.place = {
+        value: last.oldValue,
+        offsets: record.fields.place?.offsets || [0, 0],
+        quote: record.fields.place?.quote || '',
+        certainty: 'explicit'
+      };
+    } else {
+      delete record.fields.place;
     }
   }
 

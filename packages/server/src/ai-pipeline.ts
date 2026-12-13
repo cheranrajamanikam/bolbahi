@@ -66,13 +66,20 @@ export interface PipelineResult {
   fallbackReason?: string;
 }
 
-function findSpan(transcript: string, quote?: string | null): { offsets: [number, number]; quote: string; matched: boolean } {
+function findSpan(
+  transcript: string,
+  quote?: string | null,
+  preferredStart = 0
+): { offsets: [number, number]; quote: string; matched: boolean } {
   if (!quote || !quote.trim()) return { offsets: [0, 0], quote: '', matched: false };
-  const idx = transcript.toLowerCase().indexOf(quote.trim().toLowerCase());
-  if (idx >= 0) {
+  const clean = quote.trim().toLowerCase();
+  const lower = transcript.toLowerCase();
+  const idx = preferredStart > 0 ? lower.indexOf(clean, preferredStart) : -1;
+  const matchedIdx = idx >= 0 ? idx : lower.indexOf(clean);
+  if (matchedIdx >= 0) {
     return {
-      offsets: [idx, idx + quote.trim().length],
-      quote: transcript.slice(idx, idx + quote.trim().length),
+      offsets: [matchedIdx, matchedIdx + quote.trim().length],
+      quote: transcript.slice(matchedIdx, matchedIdx + quote.trim().length),
       matched: true
     };
   }
@@ -82,9 +89,10 @@ function findSpan(transcript: string, quote?: string | null): { offsets: [number
 function buildEvidence<T>(
   transcript: string,
   value: T,
-  quote?: string | null
+  quote?: string | null,
+  preferredStart = 0
 ): FieldEvidence<T> {
-  const span = findSpan(transcript, quote);
+  const span = findSpan(transcript, quote, preferredStart);
   return {
     value,
     offsets: span.offsets,
@@ -209,56 +217,71 @@ RULES:
 
       const fields = { ...rulesRec.fields };
 
+      const segStart = segOffsets[0];
       if (cand.beneficiaryName) {
-        fields.name = buildEvidence(transcript, cand.beneficiaryName, cand.nameQuote || cand.beneficiaryName);
+        fields.name = buildEvidence(transcript, cand.beneficiaryName, cand.nameQuote || cand.beneficiaryName, segStart);
       }
       if (cand.beneficiaryType) {
-        fields.beneficiaryType = buildEvidence(transcript, cand.beneficiaryType, cand.typeQuote || cand.beneficiaryType);
+        fields.beneficiaryType = buildEvidence(transcript, cand.beneficiaryType, cand.typeQuote || cand.beneficiaryType, segStart);
       }
       if (cand.ageValue && cand.ageUnit) {
         fields.age = buildEvidence(
           transcript,
           { value: cand.ageValue, unit: cand.ageUnit, raw: cand.ageQuote || `${cand.ageValue} ${cand.ageUnit}` },
-          cand.ageQuote
+          cand.ageQuote,
+          segStart
         );
       }
       if (cand.gestationValue && cand.gestationUnit) {
         fields.gestation = buildEvidence(
           transcript,
           { value: cand.gestationValue, unit: cand.gestationUnit, raw: cand.gestationQuote || `${cand.gestationValue} ${cand.gestationUnit}` },
-          cand.gestationQuote
+          cand.gestationQuote,
+          segStart
         );
       }
+      // Prevent identical gestation duration (e.g. "7 months pregnant") from also being stored as pregnant woman's age
+      if (
+        fields.beneficiaryType?.value === 'pregnant_woman' &&
+        fields.gestation &&
+        fields.age &&
+        fields.age.value.unit !== 'years' &&
+        fields.age.value.value === fields.gestation.value.value &&
+        fields.age.value.unit === fields.gestation.value.unit
+      ) {
+        delete fields.age;
+      }
       if (cand.villageOrLocation) {
-        fields.place = buildEvidence(transcript, cand.villageOrLocation, cand.locationQuote || cand.villageOrLocation);
+        fields.place = buildEvidence(transcript, cand.villageOrLocation, cand.locationQuote || cand.villageOrLocation, segStart);
       }
       if (cand.visitPurpose) {
-        fields.visitPurpose = buildEvidence(transcript, cand.visitPurpose, cand.visitPurpose);
+        fields.visitPurpose = buildEvidence(transcript, cand.visitPurpose, cand.visitPurpose, segStart);
       }
       if (cand.visitDate) {
-        fields.visitDate = buildEvidence(transcript, cand.visitDate, cand.visitDate);
+        fields.visitDate = buildEvidence(transcript, cand.visitDate, cand.visitDate, segStart);
       }
       if (cand.servicesProvided.length > 0) {
-        fields.serviceProvided = cand.servicesProvided.map((s) => buildEvidence(transcript, s, s));
+        fields.serviceProvided = cand.servicesProvided.map((s) => buildEvidence(transcript, s, s, segStart));
       }
       if (cand.medicinesOrSupplements.length > 0) {
-        fields.medicineOrSupplement = cand.medicinesOrSupplements.map((m) => buildEvidence(transcript, m, m));
+        fields.medicineOrSupplement = cand.medicinesOrSupplements.map((m) => buildEvidence(transcript, m, m, segStart));
       }
       if (cand.workerAction) {
-        fields.workerAction = buildEvidence(transcript, cand.workerAction, cand.workerAction);
+        fields.workerAction = buildEvidence(transcript, cand.workerAction, cand.workerAction, segStart);
       }
       if (cand.notes) {
-        fields.notes = buildEvidence(transcript, cand.notes, cand.notes);
+        fields.notes = buildEvidence(transcript, cand.notes, cand.notes, segStart);
       }
       if (cand.observations.length > 0 && fields.symptoms.length === 0) {
-        fields.symptoms = cand.observations.map((obs) => buildEvidence(transcript, obs, obs));
+        fields.symptoms = cand.observations.map((obs) => buildEvidence(transcript, obs, obs, segStart));
       }
       if (cand.followUpRequired || cand.followUpNote) {
         const fuText = cand.followUpNote || 'Follow-up required';
         fields.followUp = buildEvidence(
           transcript,
           { text: fuText, relativeTime: cand.followUpDate || undefined },
-          cand.followUpDate || cand.followUpNote
+          cand.followUpDate || cand.followUpNote,
+          segStart
         );
       }
 

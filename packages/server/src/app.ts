@@ -19,12 +19,16 @@ export function createApp(
   services?: Partial<ApiServices>
 ): Express {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet({
     contentSecurityPolicy: false
   }));
 
-  app.use(cors());
+  const corsOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    : undefined;
+  app.use(cors(corsOrigins ? { origin: corsOrigins } : undefined));
 
   const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10);
   const maxReq = parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '200', 10);
@@ -32,7 +36,10 @@ export function createApp(
 
   const maxBodyMb = process.env.MAX_REQUEST_BODY_MB || '10';
   app.use(express.json({ limit: `${maxBodyMb}mb` }));
-  app.use(express.raw({ type: 'audio/*', limit: `${process.env.MAX_AUDIO_SIZE_MB || '10'}mb` }));
+  app.use(express.raw({
+    type: ['audio/*', 'video/webm', 'application/octet-stream'],
+    limit: `${process.env.MAX_AUDIO_SIZE_MB || '10'}mb`
+  }));
 
   const accessCode = process.env.BOLBAHI_ACCESS_CODE;
   if (!accessCode || accessCode === 'CHANGE_THIS_TO_A_STRONG_SECRET') {
@@ -42,7 +49,7 @@ export function createApp(
 
   const embeddingService = services?.embeddingService || new EmbeddingService();
   const apiServices: ApiServices = {
-    ttsService: services?.ttsService || new SarvamTTSService(process.env.SARVAM_API_KEY),
+    ttsService: services?.ttsService || new SarvamTTSService(process.env.SARVAM_API_KEY, process.env.OPENAI_API_KEY),
     llmService: services?.llmService || new LLMService(),
     embeddingService,
     memoryService: services?.memoryService || new MemoryService(store, embeddingService)
