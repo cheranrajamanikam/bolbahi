@@ -188,6 +188,7 @@ describe('Web App Test Suite', () => {
       listening: 'Listening',
       processing: 'Thinking',
       speaking: 'Speaking',
+      saved: 'Saved',
       error: 'Needs retry'
     });
   });

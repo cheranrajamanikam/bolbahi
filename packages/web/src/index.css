@@ -725,6 +725,15 @@ textarea:focus {
   --text-primary: #1F1B18;
   --text-secondary: #4E453E;
   --text-muted: #76695F;
+  --bahi-cover: var(--terracotta);
+  --bahi-spine: var(--terracotta-deep);
+  --bahi-paper: var(--vermilion-tint);
+  --bahi-sclera: var(--bg-card);
+  --bahi-ink: var(--text-primary);
+  --bahi-ribbon: var(--text-primary);
+  --bahi-outline: var(--text-primary);
+  --bahi-shadow: var(--shadow-sm);
+  --bahi-ripple: var(--terracotta);
 }
 
 [data-theme="dark"] {
@@ -740,6 +749,15 @@ textarea:focus {
   --bg-elevated: rgba(44, 38, 36, 0.88);
   --bg-input: rgba(24, 21, 20, 0.82);
   --border-subtle: rgba(255, 255, 255, 0.11);
+  --bahi-cover: var(--terracotta);
+  --bahi-spine: var(--terracotta-deep);
+  --bahi-paper: var(--text-primary);
+  --bahi-sclera: var(--text-primary);
+  --bahi-ink: var(--text-inverse);
+  --bahi-ribbon: var(--text-inverse);
+  --bahi-outline: var(--glass-border);
+  --bahi-shadow: var(--shadow-md);
+  --bahi-ripple: var(--terracotta);
 }
 
 body {
@@ -1170,69 +1188,91 @@ body {
 }
 
 /* ==========================================
-   14. LIVE ANIMATED VOICE MASCOT (SVG/CSS)
+   14. BAHI LEDGER MASCOT (FLAT SVG + CSS)
    ========================================== */
-.mascot-container {
+.bahi-container {
   position: relative;
   flex-shrink: 0;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   pointer-events: none;
 }
 
-.mascot-stage {
+.bahi-stage {
   position: relative;
+  width: 70px;
+  height: 82px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.14s ease-out;
+  transition: transform 0.2s ease-out;
   will-change: transform;
 }
 
-.mascot-ripple {
+.bahi-svg {
+  width: 70px;
+  height: 82px;
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.12));
+  will-change: transform;
+}
+
+[data-theme="dark"] .bahi-svg {
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45));
+}
+
+.bahi-ripple {
   position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid rgba(226, 87, 63, 0.52);
-  background: radial-gradient(circle, rgba(251, 231, 211, 0.18) 0%, transparent 72%);
-  transition: transform 0.08s linear, opacity 0.08s linear;
+  inset: -2px;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--bahi-ripple);
+  transition: transform 0.12s linear, opacity 0.12s linear;
   pointer-events: none;
 }
 
-.mascot-ripple--outer {
-  inset: -10px;
-  border-color: rgba(251, 231, 211, 0.55);
+.bahi-brows {
+  transition: transform 0.18s ease-out;
 }
 
-.mascot-face {
-  display: block;
-  overflow: visible;
-  filter: drop-shadow(0 8px 18px rgba(176, 58, 37, 0.35));
-  will-change: transform;
-}
-
-.mascot-face--idle:not(.mascot-face--reduced) {
-  animation: mascotBreathe 3.6s ease-in-out infinite;
-}
-
-.mascot-face--processing:not(.mascot-face--reduced) {
-  animation: mascotThink 1.9s ease-in-out infinite;
-}
-
-.mascot-face--error:not(.mascot-face--reduced) {
-  animation: mascotShake 0.38s ease-in-out 2;
-}
-
-.mascot-mouth--speaking {
+.bahi-ribbon {
   transform-box: fill-box;
-  transform-origin: center;
-  animation: mascotTalk 0.28s ease-in-out infinite alternate;
+  transform-origin: center bottom;
 }
 
-.mascot-status-pill {
-  font-size: 0.7rem;
+.bahi-svg--idle:not(.bahi-svg--reduced) {
+  animation: bahiBreathe 3.6s ease-in-out infinite;
+}
+
+.bahi-svg--processing:not(.bahi-svg--reduced) {
+  animation: bahiWobble 1.6s ease-in-out infinite;
+}
+
+.bahi-svg--speaking:not(.bahi-svg--reduced) {
+  animation: bahiBob 0.56s ease-in-out infinite;
+}
+
+.bahi-svg--saved:not(.bahi-svg--reduced) {
+  animation: bahiBounce 0.48s cubic-bezier(0.22, 1.35, 0.36, 1) 1;
+}
+
+.bahi-svg--error:not(.bahi-svg--reduced) {
+  animation: bahiShake 0.28s ease-in-out 2;
+}
+
+.bahi-ribbon--flutter {
+  animation: bahiRibbon 0.8s ease-in-out infinite alternate;
+}
+
+[data-orb-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
+.bahi-status-pill {
+  margin-top: 2px;
+  font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -1244,52 +1284,69 @@ body {
   white-space: nowrap;
 }
 
-.mascot-status-pill--listening {
-  border-color: rgba(226, 87, 63, 0.55);
-  color: #B03A25;
+.bahi-status-pill--listening {
+  border-color: var(--vermilion-border);
+  color: var(--terracotta-deep);
 }
 
-[data-theme="dark"] .mascot-status-pill--listening {
-  color: #FCA58E;
+[data-theme="dark"] .bahi-status-pill--listening {
+  color: var(--vermilion-hover);
 }
 
-.mascot-status-pill--speaking {
-  border-color: rgba(5, 150, 105, 0.45);
-  color: #047857;
+.bahi-status-pill--speaking {
+  border-color: var(--color-success-border);
+  color: var(--color-success-text);
 }
 
-[data-theme="dark"] .mascot-status-pill--speaking {
-  color: #6EE7B7;
+.bahi-status-pill--saved {
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
 }
 
-.mascot-status-pill--error {
-  border-color: rgba(220, 38, 38, 0.55);
-  color: #DC2626;
+.bahi-status-pill--error {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
 }
 
-[data-theme="dark"] .mascot-status-pill--error {
-  color: #FCA5A5;
+@media (max-width: 640px) {
+  .bahi-stage,
+  .bahi-svg {
+    width: 56px;
+    height: 66px;
+  }
 }
 
-@keyframes mascotBreathe {
-  0%, 100% { transform: translateY(0px) scale(0.98); }
-  50% { transform: translateY(-2px) scale(1.03); }
+@keyframes bahiBreathe {
+  0%, 100% { transform: translateY(0) scale(0.985); }
+  50% { transform: translateY(-2px) scale(1.015); }
 }
 
-@keyframes mascotThink {
-  0%, 100% { transform: rotate(-4deg) translateY(0px); }
-  50% { transform: rotate(4deg) translateY(-2px); }
+@keyframes bahiWobble {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+  50% { transform: rotate(2.5deg) translateY(-1.5px); }
 }
 
-@keyframes mascotTalk {
-  0% { transform: scaleY(0.45) scaleX(1.05); }
-  100% { transform: scaleY(1.22) scaleX(0.92); }
+@keyframes bahiBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
 }
 
-@keyframes mascotShake {
+@keyframes bahiBounce {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-7px) scale(1.05); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes bahiShake {
   0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-5px) rotate(-3deg); }
-  75% { transform: translateX(5px) rotate(3deg); }
+  25% { transform: translateX(-4px) rotate(-2deg); }
+  75% { transform: translateX(4px) rotate(2deg); }
+}
+
+@keyframes bahiRibbon {
+  0% { transform: rotate(-6deg); }
+  100% { transform: rotate(7deg); }
 }
 
 /* ==========================================
@@ -1354,12 +1411,13 @@ body {
   .mic-hero-btn::after,
   .reminder-slide-in,
   .gentle-shake-error,
-  .mascot-face,
-  .mascot-mouth--speaking {
+  .bahi-svg,
+  .bahi-ribbon--flutter {
     animation: none !important;
   }
-  .mascot-stage,
-  .mascot-ripple {
+  .bahi-stage,
+  .bahi-ripple,
+  .bahi-brows {
     transition: none !important;
   }
   .btn-primary, .btn-secondary, .btn-blue, .btn-ghost, button, input[type="checkbox"] {

@@ -1,12 +1,13 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-export type VoiceOrbState = 'idle' | 'listening' | 'processing' | 'speaking' | 'error';
+export type VoiceOrbState = 'idle' | 'listening' | 'processing' | 'speaking' | 'saved' | 'error';
 
 export const MASCOT_STATUS_LABELS: Record<VoiceOrbState, string> = {
   idle: 'Ready',
   listening: 'Listening',
   processing: 'Thinking',
   speaking: 'Speaking',
+  saved: 'Saved',
   error: 'Needs retry'
 };
 
@@ -57,15 +58,11 @@ export function detectVoiceOrbCapability(): VoiceOrbCapability {
 interface VoiceOrbProps {
   state: VoiceOrbState;
   audioLevel?: number;
-  size?: number;
 }
 
-export const VoiceOrb: React.FC<VoiceOrbProps> = ({
-  state,
-  audioLevel = 0,
-  size = 88
-}) => {
-  const gradId = useId().replace(/:/g, '');
+const SPEAK_MOUTH_FRAMES = [2.2, 5.2, 3.6, 6.2, 2.8, 4.7];
+
+export const VoiceOrb: React.FC<VoiceOrbProps> = ({ state, audioLevel = 0 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
@@ -77,6 +74,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
   );
   const [isBlinking, setIsBlinking] = useState(false);
   const [pupilOffset, setPupilOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [speakMouthRy, setSpeakMouthRy] = useState(4.2);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -91,38 +89,38 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
     };
   }, []);
 
-  // Random natural blink timer (paused under reduced-motion or hidden tab)
+  // Natural blink every 3-5 seconds (paused under reduced-motion or hidden tab)
   useEffect(() => {
-    if (reducedMotion || tabHidden || typeof window === 'undefined') {
+    if (reducedMotion || tabHidden || typeof window === 'undefined' || state === 'saved') {
       setIsBlinking(false);
       return;
     }
-    let blinkTimeout: ReturnType<typeof setTimeout> | undefined;
-    let openTimeout: ReturnType<typeof setTimeout> | undefined;
+    let blinkWait: ReturnType<typeof setTimeout> | undefined;
+    let blinkOpen: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
 
-    const scheduleBlink = () => {
-      const waitMs = 2600 + Math.floor(Math.random() * 2600);
-      blinkTimeout = setTimeout(() => {
+    const schedule = () => {
+      const delay = 3000 + Math.floor(Math.random() * 2000);
+      blinkWait = setTimeout(() => {
         if (cancelled) return;
         setIsBlinking(true);
-        openTimeout = setTimeout(() => {
+        blinkOpen = setTimeout(() => {
           if (cancelled) return;
           setIsBlinking(false);
-          scheduleBlink();
+          schedule();
         }, 140);
-      }, waitMs);
+      }, delay);
     };
 
-    scheduleBlink();
+    schedule();
     return () => {
       cancelled = true;
-      if (blinkTimeout) clearTimeout(blinkTimeout);
-      if (openTimeout) clearTimeout(openTimeout);
+      if (blinkWait) clearTimeout(blinkWait);
+      if (blinkOpen) clearTimeout(blinkOpen);
     };
-  }, [reducedMotion, tabHidden]);
+  }, [reducedMotion, tabHidden, state]);
 
-  // Subtle pointer-following pupils (rAF-throttled, disabled under reduced-motion)
+  // Subtle pointer-following pupils in idle/ready states (paused if hidden or reduced motion)
   useEffect(() => {
     if (reducedMotion || tabHidden || typeof window === 'undefined') {
       setPupilOffset({ x: 0, y: 0 });
@@ -141,8 +139,8 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
         const dx = Math.max(-1, Math.min(1, (e.clientX - cx) / 220));
         const dy = Math.max(-1, Math.min(1, (e.clientY - cy) / 220));
         setPupilOffset({
-          x: Number((dx * 3.2).toFixed(2)),
-          y: Number((dy * 2.6).toFixed(2))
+          x: Number((dx * 2.6).toFixed(2)),
+          y: Number((dy * 2.2).toFixed(2))
         });
       });
     };
@@ -153,138 +151,188 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
     };
   }, [reducedMotion, tabHidden]);
 
-  const amp = Math.max(0, Math.min(1, audioLevel / 100));
-  const lookOffset =
-    reducedMotion
-      ? { x: 0, y: 0 }
-      : state === 'processing'
-        ? { x: 0.4, y: -3.4 }
-        : pupilOffset;
+  // Mouth opens/closes with slight random variation ONLY while audio playback is really active
+  useEffect(() => {
+    if (state !== 'speaking' || reducedMotion || tabHidden || typeof window === 'undefined') {
+      setSpeakMouthRy(4.2);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const tick = () => {
+      if (cancelled) return;
+      const nextIdx = Math.floor(Math.random() * SPEAK_MOUTH_FRAMES.length);
+      setSpeakMouthRy(SPEAK_MOUTH_FRAMES[nextIdx]);
+      timer = setTimeout(tick, 110 + Math.floor(Math.random() * 75));
+    };
+    tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [state, reducedMotion, tabHidden]);
 
-  const eyeRadiusY = isBlinking ? 0.9 : state === 'listening' ? 6.4 : 5.4;
-  const eyeRadiusX = state === 'listening' ? 5.6 : 5.0;
-  const browLift = state === 'speaking' ? -2.2 : state === 'listening' ? -1.4 : 0;
-  const leanScale = state === 'listening' && !reducedMotion ? 1.05 + amp * 0.08 : 1;
+  const amp = Math.max(0, Math.min(1, audioLevel / 100));
+  const look = reducedMotion
+    ? { x: 0, y: 0 }
+    : state === 'processing'
+      ? { x: 0.4, y: -3.2 }
+      : pupilOffset;
+
+  const scleraRadius = state === 'listening' ? 11.2 : 9.8;
+  const browOffsetY = state === 'speaking' ? -2.2 : state === 'listening' ? -1.4 : 0;
+  const listenLeanStyle: React.CSSProperties | undefined =
+    state === 'listening' && !reducedMotion
+      ? { transform: `scale(${(1.03 + amp * 0.05).toFixed(3)}) rotate(-1.5deg)` }
+      : undefined;
 
   return (
     <div
       ref={rootRef}
       data-testid="voice-orb"
-      data-orb-mode="mascot-svg"
+      data-orb-mode="bahi-svg"
       data-orb-state={state}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
       data-orb-paused={tabHidden ? 'true' : 'false'}
-      className="mascot-container"
-      style={{ ['--mascot-amp' as any]: amp.toFixed(2) }}
+      className="bahi-container"
     >
       <div
-        className={`mascot-stage mascot-stage--${state}${reducedMotion ? ' mascot-stage--reduced' : ''}`}
-        style={{
-          width: size,
-          height: size,
-          transform: `scale(${leanScale.toFixed(3)})`
-        }}
+        className={`bahi-stage bahi-stage--${state}${reducedMotion ? ' bahi-stage--reduced' : ''}`}
+        style={listenLeanStyle}
         aria-hidden="true"
       >
         {state === 'listening' && !reducedMotion && (
-          <>
-            <span
-              className="mascot-ripple mascot-ripple--outer"
-              style={{ transform: `scale(${(1.06 + amp * 0.28).toFixed(3)})`, opacity: 0.25 + amp * 0.45 }}
-            />
-            <span
-              className="mascot-ripple mascot-ripple--inner"
-              style={{ transform: `scale(${(1.02 + amp * 0.16).toFixed(3)})`, opacity: 0.32 + amp * 0.45 }}
-            />
-          </>
+          <span
+            className="bahi-ripple"
+            style={{
+              transform: `scale(${(1.02 + amp * 0.1).toFixed(3)})`,
+              opacity: Number((0.28 + amp * 0.45).toFixed(2))
+            }}
+          />
         )}
 
         <svg
-          viewBox="0 0 100 100"
-          width={size}
-          height={size}
-          className={`mascot-face mascot-face--${state}${reducedMotion ? ' mascot-face--reduced' : ''}`}
+          viewBox="0 0 120 140"
+          className={`bahi-svg bahi-svg--${state}${reducedMotion ? ' bahi-svg--reduced' : ''}`}
         >
-          <defs>
-            <radialGradient id={`faceGrad-${gradId}`} cx="36%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#F6A278" />
-              <stop offset="46%" stopColor="#E2573F" />
-              <stop offset="100%" stopColor="#A93220" />
-            </radialGradient>
-            <radialGradient id={`shineGrad-${gradId}`} cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#FFF7ED" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#FFF7ED" stopOpacity="0" />
-            </radialGradient>
-          </defs>
+          {/* Ink-colored bookmark ribbon sticking out of the top */}
+          <g className={`bahi-ribbon${state === 'processing' && !reducedMotion ? ' bahi-ribbon--flutter' : ''}`}>
+            <path
+              d="M78 14 L78 3 L90 3 L90 14 L84 10 Z"
+              fill="var(--bahi-ribbon)"
+              stroke="var(--bahi-paper)"
+              strokeOpacity="0.45"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+          </g>
 
-          {/* Warm vermilion character sphere */}
-          <circle
-            cx="50"
-            cy="50"
-            r="43"
-            fill={`url(#faceGrad-${gradId})`}
-            stroke="#2B211E"
-            strokeWidth="2.4"
+          {/* Thin cream page-edge sliver visible on right & bottom */}
+          <rect
+            x="19"
+            y="18"
+            width="86"
+            height="112"
+            rx="14"
+            fill="var(--bahi-paper)"
+            stroke="var(--bahi-outline)"
+            strokeWidth="1.8"
           />
-          <ellipse cx="36" cy="27" rx="16" ry="9" transform="rotate(-22 36 27)" fill={`url(#shineGrad-${gradId})`} />
+          <line x1="99" y1="26" x2="99" y2="122" stroke="var(--bahi-outline)" strokeWidth="0.9" strokeOpacity="0.25" />
 
-          {/* Warm cheeks */}
-          <ellipse cx="26.5" cy="57" rx="5.5" ry="3.2" fill="#FBE7D3" opacity="0.28" />
-          <ellipse cx="73.5" cy="57" rx="5.5" ry="3.2" fill="#FBE7D3" opacity="0.28" />
+          {/* Main upright vermilion bahi-khata cloth cover */}
+          <rect
+            x="14"
+            y="13"
+            width="85"
+            height="111"
+            rx="13"
+            fill="var(--bahi-cover)"
+            stroke="var(--bahi-outline)"
+            strokeWidth="1.8"
+          />
+
+          {/* Darker spine strip on left edge + 3 small cream stitch marks */}
+          <path
+            d="M27 13 L30 13 L30 124 L27 124 A13 13 0 0 1 14 111 L14 26 A13 13 0 0 1 27 13 Z"
+            fill="var(--bahi-spine)"
+            stroke="var(--bahi-outline)"
+            strokeWidth="1.4"
+          />
+          <rect x="19" y="38" width="7" height="3.2" rx="1.6" fill="var(--bahi-paper)" />
+          <rect x="19" y="67" width="7" height="3.2" rx="1.6" fill="var(--bahi-paper)" />
+          <rect x="19" y="96" width="7" height="3.2" rx="1.6" fill="var(--bahi-paper)" />
 
           {/* Eyebrows */}
           {state === 'error' ? (
             <>
-              <path d="M28 36 L41 39" stroke="#1F1B18" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-              <path d="M72 36 L59 39" stroke="#1F1B18" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+              <path d="M47 45 L59 48.5" stroke="var(--bahi-ink)" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+              <path d="M87 45 L75 48.5" stroke="var(--bahi-ink)" strokeWidth="2.4" strokeLinecap="round" fill="none" />
             </>
           ) : (
-            <g transform={`translate(0, ${browLift})`}>
-              <path d="M29 36 Q35 32.5 41 36" stroke="#1F1B18" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-              <path d="M59 36 Q65 32.5 71 36" stroke="#1F1B18" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+            <g className="bahi-brows" transform={`translate(0, ${browOffsetY})`}>
+              <path d="M48 46.5 Q54 43.5 60 46.5" stroke="var(--bahi-ink)" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+              <path d="M74 46.5 Q80 43.5 86 46.5" stroke="var(--bahi-ink)" strokeWidth="2.2" strokeLinecap="round" fill="none" />
             </g>
           )}
 
-          {/* Left & Right Eyes (ink sclera + cream specular catchlight) */}
-          <g transform={`translate(${lookOffset.x}, ${lookOffset.y})`}>
-            <ellipse cx="35.5" cy="47" rx={eyeRadiusX} ry={eyeRadiusY} fill="#1F1B18" />
-            <ellipse cx="64.5" cy="47" rx={eyeRadiusX} ry={eyeRadiusY} fill="#1F1B18" />
-            {!isBlinking && (
-              <>
-                <circle cx="33.8" cy="44.8" r="1.7" fill="#FFFDF9" />
-                <circle cx="62.8" cy="44.8" r="1.7" fill="#FFFDF9" />
-              </>
-            )}
-          </g>
+          {/* Two big close-set eyes (or happy arcs on saved) */}
+          {state === 'saved' ? (
+            <>
+              <path d="M46.5 64 Q54 55.5 61.5 64" stroke="var(--bahi-ink)" strokeWidth="3" strokeLinecap="round" fill="none" />
+              <path d="M72.5 64 Q80 55.5 87.5 64" stroke="var(--bahi-ink)" strokeWidth="3" strokeLinecap="round" fill="none" />
+            </>
+          ) : (
+            <>
+              {/* Eye scleras */}
+              {isBlinking ? (
+                <>
+                  <line x1="46" y1="62" x2="62" y2="62" stroke="var(--bahi-ink)" strokeWidth="2.8" strokeLinecap="round" />
+                  <line x1="72" y1="62" x2="88" y2="62" stroke="var(--bahi-ink)" strokeWidth="2.8" strokeLinecap="round" />
+                </>
+              ) : (
+                <>
+                  <circle cx="54" cy="62" r={scleraRadius} fill="var(--bahi-sclera)" stroke="var(--bahi-outline)" strokeWidth="1.4" />
+                  <circle cx="80" cy="62" r={scleraRadius} fill="var(--bahi-sclera)" stroke="var(--bahi-outline)" strokeWidth="1.4" />
+                  <g transform={`translate(${look.x}, ${look.y})`}>
+                    <circle cx="54" cy="62" r="4.6" fill="var(--bahi-ink)" />
+                    <circle cx="80" cy="62" r="4.6" fill="var(--bahi-ink)" />
+                    <circle cx="52.4" cy="60" r="1.6" fill="var(--bahi-sclera)" />
+                    <circle cx="78.4" cy="60" r="1.6" fill="var(--bahi-sclera)" />
+                  </g>
+                </>
+              )}
+            </>
+          )}
 
-          {/* Expressive Mouth */}
+          {/* Two small cream cheek dots */}
+          <circle cx="43.5" cy="75.5" r="3" fill="var(--bahi-paper)" opacity="0.85" />
+          <circle cx="90.5" cy="75.5" r="3" fill="var(--bahi-paper)" opacity="0.85" />
+
+          {/* Small ink mouth */}
           {state === 'speaking' ? (
             <ellipse
-              cx="50"
-              cy="67"
-              rx="8.2"
-              ry={reducedMotion ? 5.2 : 5.8}
-              fill="#1F1B18"
-              stroke="#FFF7ED"
-              strokeWidth="1.2"
-              className={reducedMotion ? undefined : 'mascot-mouth--speaking'}
+              cx="67"
+              cy="83"
+              rx="6.2"
+              ry={reducedMotion ? 4.4 : speakMouthRy}
+              fill="var(--bahi-ink)"
             />
-          ) : state === 'processing' ? (
-            <circle cx="51" cy="67" r="3.4" fill="#1F1B18" />
-          ) : state === 'error' ? (
-            <path d="M40 69 Q45 64 50 68 Q55 72 60 67" stroke="#1F1B18" strokeWidth="2.8" strokeLinecap="round" fill="none" />
           ) : state === 'listening' ? (
-            <ellipse cx="50" cy="67" rx="5.5" ry="4" fill="#1F1B18" />
+            <ellipse cx="67" cy="83" rx="3.8" ry="3.2" fill="var(--bahi-ink)" />
+          ) : state === 'processing' ? (
+            <path d="M62 83.5 Q67 81.5 72 83.5" stroke="var(--bahi-ink)" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          ) : state === 'saved' ? (
+            <path d="M58 80 Q67 90 76 80" stroke="var(--bahi-ink)" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+          ) : state === 'error' ? (
+            <path d="M60 86.5 Q67 80.5 74 86.5" stroke="var(--bahi-ink)" strokeWidth="2.6" strokeLinecap="round" fill="none" />
           ) : (
-            <path d="M39 64 Q50 74 61 64" stroke="#1F1B18" strokeWidth="3" strokeLinecap="round" fill="none" />
+            <path d="M60 81 Q67 87.5 74 81" stroke="var(--bahi-ink)" strokeWidth="2.6" strokeLinecap="round" fill="none" />
           )}
         </svg>
       </div>
 
-      <span
-        data-testid="mascot-status-label"
-        className={`mascot-status-pill mascot-status-pill--${state}`}
-      >
+      <span data-testid="mascot-status-label" className={`bahi-status-pill bahi-status-pill--${state}`}>
         {MASCOT_STATUS_LABELS[state]}
       </span>
     </div>

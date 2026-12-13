@@ -131,11 +131,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const [offlineDrafts, setOfflineDrafts] = useState<OfflineDraftItem[]>(() => listOfflineDrafts());
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [stampedRecordIds, setStampedRecordIds] = useState<Set<string>>(() => new Set());
+  const [bahiSavedBurst, setBahiSavedBurst] = useState(false);
   const stampTimerRef = useRef<any>(null);
+  const bahiSavedTimerRef = useRef<any>(null);
 
   const triggerSaveStamp = (savedIds: string[]) => {
     if (savedIds.length === 0) return;
     setStampedRecordIds(new Set(savedIds));
+    setBahiSavedBurst(true);
     try {
       const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       if (!reduced && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -146,6 +149,8 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
     }
     if (stampTimerRef.current) clearTimeout(stampTimerRef.current);
     stampTimerRef.current = setTimeout(() => setStampedRecordIds(new Set()), 2800);
+    if (bahiSavedTimerRef.current) clearTimeout(bahiSavedTimerRef.current);
+    bahiSavedTimerRef.current = setTimeout(() => setBahiSavedBurst(false), 550);
   };
 
   const timerRef = useRef<any>(null);
@@ -232,6 +237,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       if (timerRef.current) clearInterval(timerRef.current);
+      if (bahiSavedTimerRef.current) clearTimeout(bahiSavedTimerRef.current);
       stopMediaTracks();
       stopAudioPlayback();
     };
@@ -989,12 +995,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     ? 'error'
                     : isRecording && !isPaused
                       ? 'listening'
-                      : isSpeaking
-                        ? 'speaking'
-                        : isBusy || stage === 'checking' || stage === 'greeting'
-                          ? 'processing'
-                          : 'idle';
-                return <VoiceOrb state={orbState} audioLevel={audioLevel} size={88} />;
+                      : bahiSavedBurst
+                        ? 'saved'
+                        : isSpeaking
+                          ? 'speaking'
+                          : isBusy || stage === 'checking' || stage === 'greeting'
+                            ? 'processing'
+                            : 'idle';
+                return <VoiceOrb state={orbState} audioLevel={audioLevel} />;
               })()}
               {!isRecording ? (
                 <button
