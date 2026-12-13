@@ -58,11 +58,12 @@ export function detectVoiceOrbCapability(): VoiceOrbCapability {
 interface VoiceOrbProps {
   state: VoiceOrbState;
   audioLevel?: number;
+  statusLabels?: Partial<Record<VoiceOrbState, string>>;
 }
 
 const SPEAK_MOUTH_FRAMES = [2.2, 5.2, 3.6, 6.2, 2.8, 4.7];
 
-export const VoiceOrb: React.FC<VoiceOrbProps> = ({ state, audioLevel = 0 }) => {
+export const VoiceOrb: React.FC<VoiceOrbProps> = ({ state, audioLevel = 0, statusLabels }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
@@ -333,7 +334,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ state, audioLevel = 0 }) => 
       </div>
 
       <span data-testid="mascot-status-label" className={`bahi-status-pill bahi-status-pill--${state}`}>
-        {MASCOT_STATUS_LABELS[state]}
+        {statusLabels?.[state] || MASCOT_STATUS_LABELS[state]}
       </span>
     </div>
   );

@@ -316,11 +316,32 @@ function buildMultilingualReplyFallback(params: {
         return `${countPrefix}${summary} — ड्राफ्ट सुरक्षित है। एक बात बताइए: ${currentQuestion}`;
       case 'hinglish':
         return `${countPrefix}${summary} — draft save ho gaya hai. Ek baat aur: ${currentQuestion}`;
+      case 'kn':
+        return `${countPrefix}${summary} — ಕರಡು ಉಳಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಒಂದು ವಿವರ ಹೇಳಿ: ${currentQuestion}`;
+      case 'ta':
+        return `${countPrefix}${summary} — வரைவு சேமிக்கப்பட்டது. ஒரு விவரம் சொல்லுங்கள்: ${currentQuestion}`;
+      case 'te':
+        return `${countPrefix}${summary} — డ్రాఫ్ట్ సేవ్ అయింది. దయచేసి ఒక వివరం చెప్పండి: ${currentQuestion}`;
+      case 'ml':
+        return `${countPrefix}${summary} — ഡ്രാഫ്റ്റ് സേവ് ചെയ്തു. ദയവായി ഒരു വിവരം പറയൂ: ${currentQuestion}`;
       default:
         return `${countPrefix}${summary} — draft saved. One detail to clarify: ${currentQuestion}`;
     }
   }
-  return currentQuestion || 'I have noted your update. Please tell me the beneficiary name and visit details.';
+  switch (language) {
+    case 'hi':
+      return currentQuestion || 'मैंने आपकी जानकारी लिख ली है। कृपया लाभार्थी का नाम और भेंट का विवरण बताइए।';
+    case 'kn':
+      return currentQuestion || 'ನಿಮ್ಮ ಮಾಹಿತಿಯನ್ನು ದಾಖಲಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ಫಲಾನುಭವಿಯ ಹೆಸರು ಮತ್ತು ಭೇಟಿಯ ವಿವರ ಹೇಳಿ.';
+    case 'ta':
+      return currentQuestion || 'உங்கள் தகவலைப் பதிவு செய்துள்ளேன். பயனாளியின் பெயர் மற்றும் வருகை விவரத்தைச் சொல்லுங்கள்.';
+    case 'te':
+      return currentQuestion || 'మీ వివరాలు నమోదు చేశాను. దయచేసి లబ్ధిదారు పేరు మరియు సందర్శన వివరాలు చెప్పండి.';
+    case 'ml':
+      return currentQuestion || 'നിങ്ങളുടെ വിവരം രേഖപ്പെടുത്തി. ദയവായി ഗുണഭോക്താവിന്റെ പേരും സന്ദർശന വിവരങ്ങളും പറയൂ.';
+    default:
+      return currentQuestion || 'I have noted your update. Please tell me the beneficiary name and visit details.';
+  }
 }
 
 function detectScriptLanguage(text: string): SupportedLanguage | undefined {
@@ -541,10 +562,16 @@ export async function processAssistantTurn(
     const lastAsst = session?.history
       ? [...session.history].reverse().find((h) => h.role === 'assistant')
       : undefined;
-    const slowerIntro =
-      input.language === 'hi' || input.language === 'hinglish'
-        ? 'Theek hai, ab main thoda dheere bolungi.'
-        : 'Okay, I will speak more slowly.';
+    const slowerMap: Record<SupportedLanguage, string> = {
+      hi: 'ठीक है, अब मैं थोड़ा धीरे बोलूँगी।',
+      hinglish: 'Theek hai, ab main thoda dheere bolungi.',
+      kn: 'ಸರಿ, ಈಗ ನಾನು ಸ್ವಲ್ಪ ನಿಧಾನವಾಗಿ ಮಾತನಾಡುತ್ತೇನೆ.',
+      ta: 'சரி, இப்போது நான் சற்று மெதுவாகப் பேசுகிறேன்.',
+      te: 'సరే, ఇప్పుడు నేను కొంచెం నెమ్మదిగా మాట్లాడతాను.',
+      ml: 'ശരി, ഇനി ഞാൻ അല്പം പതുക്കെ സംസാരിക്കാം.',
+      en: 'Okay, I will speak more slowly.'
+    };
+    const slowerIntro = slowerMap[input.language] || slowerMap.en;
     const slowerText = lastAsst ? `${slowerIntro} ${lastAsst.text}` : slowerIntro;
     return {
       sessionId,

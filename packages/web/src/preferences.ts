@@ -111,6 +111,24 @@ export const ROLE_TEMPLATES: Record<RoleTemplateId, RoleTemplateConfig> = {
 };
 
 const ROLE_TEMPLATE_KEY = 'bolbahi_role_template';
+const MIC_DEVICE_ID_KEY = 'bolbahi_mic_device_id';
+
+export function getMicDeviceIdConfig(): string {
+  if (typeof localStorage === 'undefined') return '';
+  return (localStorage.getItem(MIC_DEVICE_ID_KEY) || '').trim();
+}
+
+export function setMicDeviceIdConfig(deviceId: string): string {
+  const clean = (deviceId || '').trim();
+  if (typeof localStorage !== 'undefined') {
+    if (clean) {
+      localStorage.setItem(MIC_DEVICE_ID_KEY, clean);
+    } else {
+      localStorage.removeItem(MIC_DEVICE_ID_KEY);
+    }
+  }
+  return clean;
+}
 
 export function getRoleTemplateConfig(): RoleTemplateId {
   if (typeof localStorage === 'undefined') return 'ASHA';

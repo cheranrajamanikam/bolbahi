@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Language, translations } from '../i18n';
+import {
+  formatLocalizedDate,
+  formatLocalizedNumber,
+  getLocaleForLanguage,
+  getLocalizedStatusLabel,
+  getLocalizedTimeGreeting,
+  getTranslation,
+  Language
+} from '../i18n';
 import { BeneficiaryRecord, DayCloseSummary, FollowUpItem, Reconciliation, WorkerProfile } from '@bolbahi/core';
 import {
   acknowledgeDangerFlag,
@@ -64,15 +72,6 @@ interface DashboardScreenProps {
   onRecordsUpdated?: (records: BeneficiaryRecord[]) => void;
 }
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 5) return 'Shubh Ratri';
-  if (hour < 12) return 'Namaste';
-  if (hour < 17) return 'Namaste';
-  if (hour < 21) return 'Shubh Sandhya';
-  return 'Shubh Ratri';
-}
-
 function getTodayISO(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
@@ -81,7 +80,7 @@ function buildGenericReminderCountSpeech(count: number, lang: Language): string 
   if (count <= 0) {
     switch (lang) {
       case 'hi':
-        return 'Aaj koi baaki follow-up reminder nahi hai.';
+        return 'आज कोई बकाया फॉलो-अप रिमाइंडर नहीं है।';
       case 'kn':
         return 'ಇಂದು ಯಾವುದೇ ಫಾಲೋ-ಅಪ್ ಜ್ಞಾಪನೆ ಬಾಕಿ ಇಲ್ಲ.';
       case 'ta':
@@ -96,7 +95,7 @@ function buildGenericReminderCountSpeech(count: number, lang: Language): string 
   }
   switch (lang) {
     case 'hi':
-      return `Aapke ${count} follow-up reminder baaki hain. Kripya To-Do card dekhein.`;
+      return `आपके ${count} फॉलो-अप रिमाइंडर बकाया हैं। कृपया कार्य सूची देखें।`;
     case 'kn':
       return `ನಿಮ್ಮ ಬಳಿ ${count} ಫಾಲೋ-ಅಪ್ ಜ್ಞಾಪನೆಗಳು ಬಾಕಿ ಇವೆ.`;
     case 'ta':
@@ -110,15 +109,16 @@ function buildGenericReminderCountSpeech(count: number, lang: Language): string 
   }
 }
 
-function getWeekDays() {
+function getWeekDays(lang: Language) {
   const today = new Date();
+  const locale = getLocaleForLanguage(lang);
   const days = [];
   for (let i = -3; i <= 3; i++) {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
     days.push({
-      label: d.toLocaleDateString('en-IN', { weekday: 'short' }),
-      date: d.getDate(),
+      label: d.toLocaleDateString(locale, { weekday: 'short' }),
+      date: formatLocalizedNumber(d.getDate(), lang),
       isToday: i === 0
     });
   }
@@ -135,7 +135,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onNavigate,
   onRecordsUpdated
 }) => {
-  const t = translations[lang] || translations.hi;
+  const t = getTranslation(lang);
   const [allRecords, setAllRecords] = useState<BeneficiaryRecord[]>([]);
   const [hasLoadedRecords, setHasLoadedRecords] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -183,7 +183,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     try {
       const [recs, today] = await Promise.all([
         listRecords({ view: 'all' }),
-        getAajKaHisaab()
+        getAajKaHisaab(undefined, lang)
       ]);
       setAllRecords(recs);
       setHasLoadedRecords(true);
@@ -216,7 +216,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   useEffect(() => {
     loadDashboardData();
     checkReadiness();
-  }, [records]);
+  }, [records, lang]);
 
   useEffect(() => {
     const onOnline = () => checkReadiness();
@@ -336,9 +336,24 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   // Progress %: confirmed / total
   const progressPct = totalCaptured > 0 ? Math.round((confirmedTotal / totalCaptured) * 100) : 0;
 
-  const hisaabSpokenText = hisaab
-    ? `Aaj Ka Hisaab for ${hisaab.date}. ${hisaab.visitsMentioned ?? hisaab.totalVisitEntries} visits mentioned, ${hisaab.totalVisitEntries} saved across ${hisaab.uniqueBeneficiariesCount} named beneficiaries. ${hisaab.confirmedCount} confirmed, ${hisaab.awaitingReviewCount} awaiting review, ${hisaab.incompleteCount} incomplete drafts, and ${hisaab.pendingFollowUps.length} pending follow-ups.`
-    : '';
+  const hisaabSpokenText = (() => {
+    if (!hisaab) return '';
+    const mentioned = hisaab.visitsMentioned ?? hisaab.totalVisitEntries;
+    switch (lang) {
+      case 'hi':
+        return `आज का हिसाब (${hisaab.date}): ${mentioned} भेंटें बताई गईं, ${hisaab.uniqueBeneficiariesCount} नामित लाभार्थियों के ${hisaab.totalVisitEntries} रिकॉर्ड सहेजे गए। ${hisaab.confirmedCount} पुष्ट, ${hisaab.awaitingReviewCount} समीक्षा बाकी, ${hisaab.incompleteCount} अधूरे ड्राफ्ट और ${hisaab.pendingFollowUps.length} बकाया फॉलो-अप हैं।`;
+      case 'kn':
+        return `ಇಂದಿನ ಲೆಕ್ಕ (${hisaab.date}): ${mentioned} ಭೇಟಿಗಳನ್ನು ತಿಳಿಸಲಾಗಿದೆ, ${hisaab.uniqueBeneficiariesCount} ಹೆಸರಿಸಿದ ಫಲಾನುಭವಿಗಳ ${hisaab.totalVisitEntries} ದಾಖಲೆಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ. ${hisaab.confirmedCount} ದೃಢೀಕೃತ, ${hisaab.awaitingReviewCount} ಪರಿಶೀಲನೆ ಬಾಕಿ, ${hisaab.incompleteCount} ಅಪೂರ್ಣ ಕರಡುಗಳು ಮತ್ತು ${hisaab.pendingFollowUps.length} ಫಾಲೋ-ಅಪ್ ಬಾಕಿ ಇವೆ.`;
+      case 'ta':
+        return `இன்றைய கணக்கு (${hisaab.date}): ${mentioned} வருகைகள் கூறப்பட்டன, ${hisaab.uniqueBeneficiariesCount} பெயரிட்ட பயனாளர்களின் ${hisaab.totalVisitEntries} பதிவுகள் சேமிக்கப்பட்டன. ${hisaab.confirmedCount} உறுதி, ${hisaab.awaitingReviewCount} சரிபார்ப்பு நிலுவை, ${hisaab.incompleteCount} முழுமையற்ற வரைவுகள் மற்றும் ${hisaab.pendingFollowUps.length} பின்தொடர்தல்கள் உள்ளன.`;
+      case 'te':
+        return `నేటి లెక్క (${hisaab.date}): ${mentioned} సందర్శనలు చెప్పబడ్డాయి, ${hisaab.uniqueBeneficiariesCount} పేరున్న లబ్ధిదారుల ${hisaab.totalVisitEntries} రికార్డులు సేవ్ అయ్యాయి. ${hisaab.confirmedCount} నిర్ధారితం, ${hisaab.awaitingReviewCount} సమీక్ష పెండింగ్, ${hisaab.incompleteCount} అసంపూర్తి డ్రాఫ్ట్‌లు మరియు ${hisaab.pendingFollowUps.length} ఫాలో-అప్‌లు ఉన్నాయి.`;
+      case 'ml':
+        return `ഇന്നത്തെ കണക്ക് (${hisaab.date}): ${mentioned} സന്ദർശനങ്ങൾ പറഞ്ഞു, ${hisaab.uniqueBeneficiariesCount} പേരുള്ള ഗുണഭോക്താക്കളുടെ ${hisaab.totalVisitEntries} രേഖകൾ സേവ് ചെയ്തു. ${hisaab.confirmedCount} സ്ഥിരീകരിച്ചത്, ${hisaab.awaitingReviewCount} പരിശോധന ബാക്കി, ${hisaab.incompleteCount} അപൂർണ്ണ ഡ്രാഫ്റ്റുകൾ, ${hisaab.pendingFollowUps.length} ഫോളോ-അപ്പുകൾ എന്നിവയുണ്ട്.`;
+      default:
+        return `Aaj Ka Hisaab for ${hisaab.date}. ${mentioned} visits mentioned, ${hisaab.totalVisitEntries} saved across ${hisaab.uniqueBeneficiariesCount} named beneficiaries. ${hisaab.confirmedCount} confirmed, ${hisaab.awaitingReviewCount} awaiting review, ${hisaab.incompleteCount} incomplete drafts, and ${hisaab.pendingFollowUps.length} pending follow-ups.`;
+    }
+  })();
 
   const shareText = hisaab ? buildShareableHisaabText(hisaab, hideNamesOnShare) : '';
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
@@ -346,16 +361,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const handleDownloadHisaabPdf = async () => {
     setActionError(null);
     try {
-      await downloadAajKaHisaabPdf(hideNamesOnShare, hisaab?.date);
+      await downloadAajKaHisaabPdf(hideNamesOnShare, hisaab?.date, lang);
     } catch (e: any) {
       setActionError(e.message || 'Could not export Aaj Ka Hisaab PDF');
     }
   };
 
-  const weekDays = getWeekDays();
-  const todayDate = new Date().getDate();
-  const todayMonth = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-  const greeting = getTimeGreeting();
+  const weekDays = getWeekDays(lang);
+  const todayDate = formatLocalizedNumber(new Date().getDate(), lang);
+  const todayMonth = formatLocalizedDate(new Date(), lang, { month: 'long', year: 'numeric' });
+  const greeting = getLocalizedTimeGreeting(lang);
   const statusDotColor =
     readinessState === 'ready'
       ? '#22c55e'
@@ -364,12 +379,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         : '#f59e0b';
   const statusText =
     readinessState === 'ready'
-      ? 'Ready'
+      ? t.statusReady
       : readinessState === 'db_unavailable'
-        ? 'Database unavailable'
+        ? t.statusDbUnavailable
         : readinessState === 'offline'
-          ? 'Offline'
-          : 'Checking...';
+          ? t.statusOffline
+          : t.statusChecking;
 
   return (
     <div className="page-container" style={{ maxWidth: 1100, margin: '0 auto' }}>
@@ -384,10 +399,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 {greeting}{worker ? `, ${worker.name.split(' ')[0]}` : ''} 🙏
               </h1>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                {formatLocalizedDate(new Date(), lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
                 {dangerCount > 0 && (
                   <span style={{ marginLeft: 12, color: '#E2573F', fontWeight: 700 }}>
-                    · {dangerCount} thing{dangerCount > 1 ? 's' : ''} need{dangerCount === 1 ? 's' : ''} attention
+                    · {formatLocalizedNumber(dangerCount, lang)} {t.needAttentionSuffix}
                   </span>
                 )}
               </p>
@@ -441,7 +456,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     color: 'rgba(255,255,255,0.9)', alignSelf: 'flex-start',
                     backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.2)'
                   }}>
-                    <Activity size={12} /> Today's fieldwork
+                    <Activity size={12} /> {t.heroPill}
                   </span>
 
                   {/* Headline */}
@@ -449,8 +464,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     fontSize: '1.9rem', fontWeight: 800, letterSpacing: '-0.03em',
                     color: '#FFF', lineHeight: 1.2, margin: '12px 0 0'
                   }}>
-                    Your day is on a{' '}
-                    <span style={{ fontFamily: 'var(--font-serif-editorial, "Instrument Serif", serif)', fontStyle: 'italic' }}>roll</span>
+                    {t.heroHeadlineMain}{' '}
+                    <span style={{ fontFamily: 'var(--font-serif-editorial, "Instrument Serif", serif)', fontStyle: 'italic' }}>{t.heroHeadlineAccent}</span>
                   </h2>
 
                   {/* Subtitle */}
@@ -459,16 +474,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     margin: '8px 0 0', maxWidth: '40ch', textWrap: 'balance' as any
                   }}>
                     {totalCaptured === 0
-                      ? 'No visits yet. Press Speak to start your first entry.'
-                      : `${progressPct}% of today's captured records confirmed · ${awaitingTotal} ready for review`}
+                      ? t.heroNoVisits
+                      : `${formatLocalizedNumber(progressPct, lang)}% ${t.heroProgressSuffix} ${formatLocalizedNumber(awaitingTotal, lang)}`}
                   </p>
 
                   {/* Stats row */}
                   <div style={{ display: 'flex', gap: 28, marginTop: 20, alignItems: 'flex-start' }}>
                     {[
-                      { label: 'Visits', value: hisaab?.totalVisitEntries ?? totalCaptured },
-                      { label: 'Follow-ups', value: pendingFollowUpCount },
-                      { label: 'Pending review', value: awaitingTotal },
+                      { label: t.statVisits, value: hisaab?.totalVisitEntries ?? totalCaptured },
+                      { label: t.statFollowUps, value: pendingFollowUpCount },
+                      { label: t.statPendingReview, value: awaitingTotal },
                     ].map(stat => (
                       <div key={stat.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
                         <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#FFF', lineHeight: 1 }}>
@@ -490,7 +505,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         boxShadow: '0 4px 14px rgba(0,0,0,0.2)', flexShrink: 0
                       }}
                     >
-                      <Mic size={16} /> Start speaking
+                      <Mic size={16} /> {t.startSpeakingBtn}
                     </button>
                     <button
                       onClick={() => onNavigate('register')}
@@ -501,7 +516,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0
                       }}
                     >
-                      <BookOpen size={16} /> View register
+                      <BookOpen size={16} /> {t.viewRegisterBtn}
                     </button>
                   </div>
                 </div>
@@ -534,7 +549,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       <OdometerNumber value={progressPct} suffix="%" />
                     </div>
                   </div>
-                  <span style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.7)', textAlign: 'center' }}>confirmed</span>
+                  <span style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.7)', textAlign: 'center' }}>{t.confirmedRingLabel}</span>
                 </div>
               </div>
             </TiltCard>
@@ -570,11 +585,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
               {/* Today's follow-ups */}
               <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Today's follow-ups
+                {t.todaysFollowUpsTitle}
               </div>
               {pendingFollowUpCount === 0 ? (
                 <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <CheckCircle2 size={14} style={{ color: '#22c55e' }} /> All clear for today
+                  <CheckCircle2 size={14} style={{ color: '#22c55e' }} /> {t.allClearToday}
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -594,7 +609,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   ))}
                   {pendingFollowUpCount > 3 && (
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                      +{pendingFollowUpCount - 3} more
+                      +{formatLocalizedNumber(pendingFollowUpCount - 3, lang)} {t.moreSuffix}
                     </div>
                   )}
                 </div>
@@ -605,10 +620,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           {/* ---- STATS ROW (4 glass cards) ---- */}
           <div className="studio-stats-grid" style={{ marginBottom: 20 }}>
             {[
-              { label: 'Total visits', value: hisaab?.totalVisitEntries ?? totalCaptured, sub: 'All entries today', color: 'var(--text-primary)', icon: Users },
-              { label: 'Named beneficiaries', value: hisaab?.uniqueBeneficiariesCount ?? 0, sub: 'Distinct individuals', color: '#6366f1', icon: Users },
-              { label: 'Follow-ups pending', value: pendingFollowUpCount, sub: 'Needs scheduling', color: '#E2573F', icon: Clock },
-              { label: 'Awaiting review', value: awaitingTotal, sub: 'Ready for confirm', color: '#f59e0b', icon: ClipboardCheck },
+              { label: t.statTotalVisits, value: hisaab?.totalVisitEntries ?? totalCaptured, sub: t.statAllEntriesToday, color: 'var(--text-primary)', icon: Users },
+              { label: t.statNamedBeneficiaries, value: hisaab?.uniqueBeneficiariesCount ?? 0, sub: t.statDistinctIndividuals, color: '#6366f1', icon: Users },
+              { label: t.statFollowUpsPending, value: pendingFollowUpCount, sub: t.statNeedsScheduling, color: '#E2573F', icon: Clock },
+              { label: t.statAwaitingReview, value: awaitingTotal, sub: t.statReadyForConfirm, color: '#f59e0b', icon: ClipboardCheck },
             ].map((stat, idx) => {
               const Icon = stat.icon;
               return (
@@ -649,12 +664,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           >
             <div>
               <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Estimated paperwork time saved
+                {t.timeSavedTitle}
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
-                ~{estimatedMinutesSaved} min today{' '}
+                ~{formatLocalizedNumber(estimatedMinutesSaved, lang)} {t.minTodaySuffix}{' '}
                 <span style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--text-muted)' }}>
-                  ({todayVisitCount} visit{todayVisitCount === 1 ? '' : 's'} × {minutesPerVisit} min/visit estimate)
+                  ({formatLocalizedNumber(todayVisitCount, lang)} {t.visitsWord} × {formatLocalizedNumber(minutesPerVisit, lang)} {t.minPerVisitUnit})
                 </span>
               </div>
             </div>
@@ -662,7 +677,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               {editingMinutes ? (
                 <>
                   <label style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    min/visit:
+                    {t.minPerVisitShort}
                     <input
                       type="number"
                       min={1}
@@ -679,7 +694,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.8rem' }}
                     onClick={() => setEditingMinutes(false)}
                   >
-                    Done
+                    {t.doneBtn}
                   </button>
                 </>
               ) : (
@@ -690,7 +705,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   style={{ minHeight: 44, fontSize: '0.82rem' }}
                   onClick={() => setEditingMinutes(true)}
                 >
-                  Configure ({minutesPerVisit} min/visit)
+                  {t.configureBtn} ({formatLocalizedNumber(minutesPerVisit, lang)} {lang === 'en' ? 'min/visit' : t.minPerVisitShort})
                 </button>
               )}
             </div>
@@ -699,10 +714,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           {/* ---- QUICK ACTION TILES ---- */}
           <div className="studio-actions-grid" style={{ marginBottom: 24 }}>
             {[
-              { label: 'Start a conversation', sub: 'Speak to capture visits', icon: Mic, screen: 'speak', accent: '#E2573F' },
-              { label: 'Review pending records', sub: `${awaitingTotal + incompleteTotal} records need attention`, icon: ClipboardCheck, screen: 'review', accent: '#6366f1' },
-              { label: "Today's summary", sub: 'Listen to Aaj Ka Hisaab', icon: Volume2, screen: 'summary', accent: '#059669' },
-              { label: 'Export Register', sub: 'View all beneficiary records', icon: BookOpen, screen: 'register', accent: '#f59e0b' },
+              { label: t.qaStartConv, sub: t.qaStartConvSub, icon: Mic, screen: 'speak', accent: '#E2573F' },
+              { label: t.qaReviewPending, sub: `${formatLocalizedNumber(awaitingTotal + incompleteTotal, lang)} ${t.qaRecordsNeedAttention}`, icon: ClipboardCheck, screen: 'review', accent: '#6366f1' },
+              { label: t.qaTodaysSummary, sub: t.qaListenHisaab, icon: Volume2, screen: 'summary', accent: '#059669' },
+              { label: t.qaExportRegister, sub: t.qaViewAllRecords, icon: BookOpen, screen: 'register', accent: '#f59e0b' },
             ].map((action, idx) => {
               const Icon = action.icon;
               return (
@@ -741,11 +756,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Bell size={18} color="#E2573F" />
                 <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
-                  To-Do &amp; Fieldwork Reminders
+                  {t.todoTitle}
                 </h3>
-                <span className="badge badge-warning">{activeReminders.length} due</span>
+                <span className="badge badge-warning">{formatLocalizedNumber(activeReminders.length, lang)} {t.dueBadgeSuffix}</span>
                 {snoozedReminders.length > 0 && (
-                  <span className="badge badge-info" data-testid="snoozed-reminders-badge">{snoozedReminders.length} snoozed</span>
+                  <span className="badge badge-info" data-testid="snoozed-reminders-badge">{formatLocalizedNumber(snoozedReminders.length, lang)} {t.snoozedBadgeSuffix}</span>
                 )}
               </div>
               <button
@@ -756,14 +771,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 style={{ minHeight: 44 }}
               >
                 <Volume2 size={15} />
-                <span>Speak Count</span>
+                <span>{t.speakCountBtn}</span>
               </button>
             </div>
             {activeReminders.length === 0 ? (
               <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
                 {snoozedReminders.length > 0
-                  ? `No reminders due right now (${snoozedReminders.length} snoozed for later).`
-                  : 'No follow-up reminders due right now.'}
+                  ? `${t.noRemindersDue} (${formatLocalizedNumber(snoozedReminders.length, lang)} ${t.snoozedBadgeSuffix})`
+                  : t.noRemindersDue}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -790,10 +805,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     >
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                          {isOverdue ? 'Overdue fieldwork follow-up due' : 'Scheduled fieldwork follow-up due'}
+                          {isOverdue ? t.overdueFollowUpTitle : t.scheduledFollowUpTitle}
                         </div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                          {f.dueDateIso ? `Due: ${f.dueDateIso}` : `Timing: ${f.dueText || 'Next visit'}`} · Open Review or Register for beneficiary details
+                          {f.dueDateIso ? `${t.dueLabel} ${f.dueDateIso}` : `${t.timingLabel} ${f.dueText || t.nextVisitDefault}`} · {t.openReviewForDetails}
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -804,7 +819,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           className="btn-secondary"
                           style={{ minHeight: 44, padding: '6px 14px', fontSize: '0.82rem' }}
                         >
-                          Snooze 1d
+                          {t.snooze1dBtn}
                         </button>
                         <button
                           type="button"
@@ -813,7 +828,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           className="btn-primary"
                           style={{ minHeight: 44, padding: '6px 14px', fontSize: '0.82rem', background: '#E2573F', border: 'none' }}
                         >
-                          <Check size={14} /> Done
+                          <Check size={14} /> {t.doneBtn}
                         </button>
                       </div>
                     </div>
@@ -834,25 +849,25 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               background: 'rgba(226,87,63,0.12)', color: '#E2573F',
               borderRadius: 20, padding: '3px 10px', fontSize: '0.72rem', fontWeight: 700, marginBottom: 8
             }}>
-              Daily Account
+              {t.hisaabBadge}
             </span>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
-              Aaj Ka Hisaab — Today's Work Summary{' '}
+              {t.hisaabHeading}{' '}
               <span style={{ fontWeight: 500, fontSize: '1rem', color: 'var(--text-muted)' }}>
                 ({hisaab?.date || getTodayISO()})
               </span>
             </h3>
             <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 4, margin: 0 }}>
-              Calculated directly from saved records. Visit entry counts and unique named beneficiaries shown separately.
+              {t.hisaabDesc}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button onClick={() => handlePlaySummary(hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 44 }}>
               {isPlayingAudio ? <Square size={14} /> : <Volume2 size={14} />}
-              <span>{isPlayingAudio ? 'Stop' : 'Listen'}</span>
+              <span>{isPlayingAudio ? t.stopSummary : t.listenBtn}</span>
             </button>
             <button onClick={() => handleCopySummary(shareText || hisaabSpokenText)} className="btn-secondary" style={{ minHeight: 44 }}>
-              <Copy size={14} /> {copiedMsg ? 'Copied' : 'Copy'}
+              <Copy size={14} /> {copiedMsg ? t.copiedBtn : t.copyBtn}
             </button>
             <button type="button" data-testid="hisaab-pdf-btn" onClick={handleDownloadHisaabPdf} className="btn-secondary" style={{ minHeight: 44 }}>
               <Download size={14} /> PDF
@@ -866,11 +881,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="btn-secondary"
                 style={{ minHeight: 44, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <Share2 size={14} /> WhatsApp
+                <Share2 size={14} /> {t.whatsappBtn}
               </a>
             )}
             <button onClick={() => onNavigate('register')} className="btn-primary" style={{ minHeight: 44, background: '#E2573F', border: 'none' }}>
-              <FileSpreadsheet size={14} /> Open Register
+              <FileSpreadsheet size={14} /> {t.openRegisterShort}
             </button>
           </div>
           <div
@@ -892,7 +907,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
               <ShieldAlert size={14} color="#E2573F" />
-              Privacy Notice: Share beneficiary names only with authorized health supervisors over trusted channels.
+              {t.privacyNoticeText}
             </span>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, cursor: 'pointer' }}>
               <input
@@ -902,7 +917,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 onChange={(e) => setHideNamesOnShare(e.target.checked)}
                 style={{ width: 18, height: 18, accentColor: '#E2573F' }}
               />
-              Hide beneficiary names when sharing
+              {t.hideNamesToggle}
             </label>
           </div>
           {audioFallbackNotice && (
@@ -915,58 +930,58 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         {hisaab ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
             <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Today's Counts</div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t.todaysCountsTitle}</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {hisaab.visitsMentioned !== undefined && (
-                  <div><strong style={{ fontSize: '1.2rem' }}><OdometerNumber value={hisaab.visitsMentioned} /></strong> <span style={{ color: 'var(--text-muted)' }}>visits mentioned</span></div>
+                  <div><strong style={{ fontSize: '1.2rem' }}><OdometerNumber value={hisaab.visitsMentioned} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.visitsMentionedLower}</span></div>
                 )}
-                <div><strong style={{ fontSize: '1.2rem' }}><OdometerNumber value={hisaab.totalVisitEntries} /></strong> <span style={{ color: 'var(--text-muted)' }}>saved entries (<OdometerNumber value={hisaab.uniqueBeneficiariesCount} /> named)</span></div>
-                <div><strong style={{ fontSize: '1.05rem', color: '#22c55e' }}><OdometerNumber value={hisaab.confirmedCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>confirmed</span> · <strong style={{ color: '#6366f1' }}><OdometerNumber value={hisaab.awaitingReviewCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>pending review</span></div>
+                <div><strong style={{ fontSize: '1.2rem' }}><OdometerNumber value={hisaab.totalVisitEntries} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.savedEntriesLower} (<OdometerNumber value={hisaab.uniqueBeneficiariesCount} /> {t.namedLower})</span></div>
+                <div><strong style={{ fontSize: '1.05rem', color: '#22c55e' }}><OdometerNumber value={hisaab.confirmedCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.confirmedLower}</span> · <strong style={{ color: '#6366f1' }}><OdometerNumber value={hisaab.awaitingReviewCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.pendingReviewLower}</span></div>
                 {hisaab.unnamedEntriesCount > 0 && (
-                  <div style={{ color: '#f59e0b', fontWeight: 600 }}>{hisaab.unnamedEntriesCount} missing name</div>
+                  <div style={{ color: '#f59e0b', fontWeight: 600 }}>{formatLocalizedNumber(hisaab.unnamedEntriesCount, lang)} {t.missingNameLower}</div>
                 )}
               </div>
             </TiltCard>
 
             <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Services & Activities</div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t.servicesActivitiesTitle}</div>
               {hisaab.servicesRecorded.length > 0 ? (
                 <ul style={{ paddingLeft: 18, margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                   {hisaab.servicesRecorded.map((s, i) => <li key={i}>{s}</li>)}
                 </ul>
               ) : (
-                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No services recorded today.</span>
+                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t.noServicesToday}</span>
               )}
             </TiltCard>
 
             <TiltCard maxTiltDeg={6.0} style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Needs Attention</div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t.needsAttentionTitle}</div>
               <div style={{ fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <div><strong style={{ color: '#f59e0b' }}><OdometerNumber value={hisaab.incompleteCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>incomplete records</span></div>
-                <div><strong style={{ color: '#E2573F' }}><OdometerNumber value={hisaab.openDangerFlags.length} /></strong> <span style={{ color: 'var(--text-muted)' }}>open danger alerts</span></div>
-                <div><strong style={{ color: '#6366f1' }}><OdometerNumber value={hisaab.pendingFollowUps.length} /></strong> <span style={{ color: 'var(--text-muted)' }}>pending follow-ups</span></div>
+                <div><strong style={{ color: '#f59e0b' }}><OdometerNumber value={hisaab.incompleteCount} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.incompleteRecordsLower}</span></div>
+                <div><strong style={{ color: '#E2573F' }}><OdometerNumber value={hisaab.openDangerFlags.length} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.openDangerAlertsLower}</span></div>
+                <div><strong style={{ color: '#6366f1' }}><OdometerNumber value={hisaab.pendingFollowUps.length} /></strong> <span style={{ color: 'var(--text-muted)' }}>{t.pendingFollowUpsLower}</span></div>
               </div>
             </TiltCard>
 
             <TiltCard maxTiltDeg={6.0} data-testid="hisaab-area-summary" style={{ padding: 16, borderRadius: 14, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Village / Area Counts</div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t.areaCountsTitle}</div>
               {hisaab.areaSummary && hisaab.areaSummary.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.86rem' }}>
                   {hisaab.areaSummary.slice(0, 6).map((a) => (
                     <div key={a.area} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span>{a.area}</span>
-                      <strong>{a.totalCount} ({a.confirmedCount} conf.)</strong>
+                      <span>{a.area === 'Unspecified Village' ? t.unspecifiedVillage : a.area}</span>
+                      <strong>{formatLocalizedNumber(a.totalCount, lang)} ({formatLocalizedNumber(a.confirmedCount, lang)} {t.confShort})</strong>
                     </div>
                   ))}
                 </div>
               ) : (
-                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No locations recorded yet.</span>
+                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t.noLocationsYet}</span>
               )}
             </TiltCard>
           </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-muted)', padding: '12px 0' }}>
-            <Loader2 size={16} className="spin" /> Loading today's records...
+            <Loader2 size={16} className="spin" /> {t.loadingTodaysRecords}
           </div>
         )}
       </div>
@@ -981,10 +996,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <div className="glass-panel" style={{ padding: 20 }}>
           <h3 style={{ fontSize: '1rem', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
             <Clock size={17} color="#6366f1" />
-            Follow-Up Tracker <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({pendingFollowUpCount})</span>
+            {t.followUpTrackerTitle} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({formatLocalizedNumber(pendingFollowUpCount, lang)})</span>
           </h3>
           {!hisaab || hisaab.pendingFollowUps.length === 0 ? (
-            <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>No pending follow-ups right now.</p>
+            <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>{t.noPendingFollowUps}</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {hisaab.pendingFollowUps.map((f) => (
@@ -995,19 +1010,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{f.beneficiaryName}</div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{f.note} · Due: {f.dueText}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{f.note} · {t.dueLabel} {f.dueText}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     {!f.confirmedByWorker && (
                       <button onClick={() => handleConfirmFollowUp(f.id || f.recordId)} className="btn-secondary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }}>
-                        Confirm Date
+                        {t.confirmDateBtn}
                       </button>
                     )}
                     <button onClick={() => handleSnoozeFollowUp(f.id || f.recordId, 1)} className="btn-secondary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }}>
-                      Snooze
+                      {t.snoozeBtn}
                     </button>
                     <button onClick={() => handleCompleteFollowUp(f.id || f.recordId)} className="btn-primary" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem', background: '#E2573F', border: 'none' }}>
-                      <Check size={12} /> Done
+                      <Check size={12} /> {t.doneBtn}
                     </button>
                   </div>
                 </div>
@@ -1019,7 +1034,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <div className="glass-panel" style={{ padding: 20 }}>
           <h3 style={{ fontSize: '1rem', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
             <AlertOctagon size={17} color="#E2573F" />
-            Observations Requiring Attention <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({dangerCount})</span>
+            {t.obsRequiringAttentionTitle} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>({formatLocalizedNumber(dangerCount, lang)})</span>
           </h3>
           {!hisaab || hisaab.openDangerFlags.length === 0 ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#22c55e', fontSize: '0.88rem' }}>
@@ -1039,10 +1054,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{flag.guidance}</div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                      Administrative reminder only — not a medical diagnosis.{' '}
+                      {t.mohfwReminderNote}{' '}
                       {flag.sourceUrl && (
                         <a href={flag.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand-blue)' }}>
-                          Official MoHFW Source
+                          {t.officialMohfwSource}
                         </a>
                       )}
                     </div>
@@ -1061,7 +1076,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <div className="glass-panel" style={{ padding: 20, marginBottom: 22 }}>
           <h3 style={{ fontSize: '1rem', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
             <Users size={17} color="#E2573F" />
-            Beneficiary-Wise Summary ({hisaab.beneficiarySummaries.length})
+            {t.beneficiarySummaryTitle} ({formatLocalizedNumber(hisaab.beneficiarySummaries.length, lang)})
           </h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 }}>
             {hisaab.beneficiarySummaries.map((b) => (
@@ -1069,10 +1084,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                   <strong style={{ fontSize: '0.88rem' }}>{b.name}</strong>
                   <span className={`badge ${b.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
-                    {b.status.replace(/_/g, ' ')}
+                    {getLocalizedStatusLabel(b.status, lang)}
                   </span>
                 </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{b.summary || 'Visit captured'}</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{b.summary || t.visitCapturedFallback}</div>
               </div>
             ))}
           </div>
@@ -1085,12 +1100,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
             <div>
               <h3 style={{ fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, margin: 0 }}>
-                <Sparkles size={18} color="#E2573F" /> Session Structured Summary
+                <Sparkles size={18} color="#E2573F" /> {t.sessionSummaryTitle}
               </h3>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4, margin: 0 }}>
                 {aiSummaryState.status === 'done'
-                  ? `Source: ${aiSummaryState.source.toUpperCase()} — ${aiSummaryState.message}`
-                  : 'AI-formatted or deterministic summary for this session.'}
+                  ? `${aiSummaryState.source.toUpperCase()} — ${aiSummaryState.message}`
+                  : t.sessionSummaryDesc}
               </p>
             </div>
             <button
@@ -1100,7 +1115,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               style={{ minHeight: 36 }}
             >
               {aiSummaryState.status === 'loading' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-              <span>{aiSummaryState.status === 'done' ? 'Regenerate' : 'Generate AI Summary'}</span>
+              <span>{aiSummaryState.status === 'done' ? t.regenerateBtn : t.generateAiSummaryBtn}</span>
             </button>
           </div>
 
@@ -1108,8 +1123,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <div style={{ marginBottom: 10 }}>
               <span className={`badge ${aiSummaryState.source === 'rules' || aiSummaryState.source === 'rules-fallback' ? 'badge-warning' : 'badge-success'}`}>
                 {aiSummaryState.source === 'rules' || aiSummaryState.source === 'rules-fallback'
-                  ? '⚠ Basic mode (AI unavailable) — Deterministic fallback'
-                  : `✓ AI-Generated (${aiSummaryState.source})`}
+                  ? `⚠ ${t.basicModeFallbackBadge}`
+                  : `✓ ${t.aiGeneratedBadge} (${aiSummaryState.source})`}
               </span>
             </div>
           )}
@@ -1120,7 +1135,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </div>
           ) : summary || hisaab?.deterministicDailySummary ? (
             <div style={{ padding: 14, borderRadius: 10, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
-              <span className="badge badge-neutral" style={{ marginBottom: 8 }}>Deterministic Summary</span>
+              <span className="badge badge-neutral" style={{ marginBottom: 8 }}>{t.deterministicSummaryBadge}</span>
               <p style={{ fontSize: '0.9rem', margin: 0, color: 'var(--text-secondary)' }}>
                 {summary?.spokenSummaryText || hisaab?.deterministicDailySummary}
               </p>

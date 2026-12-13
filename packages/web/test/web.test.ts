@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { getTranslation, NATIVE_LANGUAGES, translations } from '../src/i18n';
+import {
+  getTranslation,
+  NATIVE_LANGUAGES,
+  translations,
+  formatLocalizedNumber,
+  getLocalizedStatusLabel,
+  getLocalizedBeneficiaryTypeLabel,
+  getLocalizedCertaintyLabel
+} from '../src/i18n';
 import { getAccessCode, setAccessCode, getExportCsvUrl, ApiError, classifyRequestFailure } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
@@ -8,16 +16,17 @@ import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVi
 import { getSoundCuesEnabled, playSoundCue, setSoundCuesEnabled } from '../src/soundCues';
 
 describe('Web App Test Suite', () => {
-  it('1. Internationalization dictionary completeness', () => {
-    const hiKeys = Object.keys(translations.hi);
+  it('1. Internationalization dictionary completeness across all 6 languages', () => {
     const enKeys = Object.keys(translations.en);
-
-    expect(hiKeys.length).toBe(enKeys.length);
     expect(translations.en.navAccuracy).toBe('About & limits');
-    for (const key of hiKeys) {
-      expect(enKeys).toContain(key);
-      expect((translations.hi as any)[key]).toBeTruthy();
-      expect((translations.en as any)[key]).toBeTruthy();
+    for (const langCode of ['hi', 'kn', 'ta', 'te', 'ml'] as const) {
+      const dict = translations[langCode];
+      const keys = Object.keys(dict);
+      expect(keys.length).toBe(enKeys.length);
+      for (const key of enKeys) {
+        expect(keys).toContain(key);
+        expect((dict as any)[key]).toBeTruthy();
+      }
     }
   });
 
@@ -191,5 +200,13 @@ describe('Web App Test Suite', () => {
       saved: 'Saved',
       error: 'Needs retry'
     });
+  });
+
+  it('15. Localized formatters return native labels and numbers across all 6 languages', () => {
+    expect(getLocalizedStatusLabel('confirmed', 'kn')).toBe(translations.kn.statusConfirmed);
+    expect(getLocalizedStatusLabel('incomplete', 'ta')).toBe(translations.ta.statusIncomplete);
+    expect(getLocalizedBeneficiaryTypeLabel('pregnant_woman', 'te')).toBe(translations.te.typePregnantWoman);
+    expect(getLocalizedCertaintyLabel('Explicit', 'ml')).toBe(translations.ml.certaintyExplicit);
+    expect(formatLocalizedNumber(12, 'en')).toBe('12');
   });
 });

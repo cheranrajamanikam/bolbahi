@@ -78,24 +78,6 @@ function applyTheme(dark: boolean) {
   }
 }
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 5) return 'Shubh Ratri';
-  if (hour < 12) return 'Namaste';
-  if (hour < 17) return 'Namaste';
-  if (hour < 21) return 'Shubh Sandhya';
-  return 'Shubh Ratri';
-}
-
-function formatTodayDate(): string {
-  return new Date().toLocaleDateString('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
-}
-
 function getInitialLanguage(): Language {
   if (typeof localStorage !== 'undefined') {
     const saved = localStorage.getItem('bolbahi_language') as Language | null;
@@ -284,15 +266,15 @@ export const App: React.FC = () => {
   }, []);
 
   const dockItems: DockItem[] = [
-    { id: 'dashboard', label: 'Home', icon: LayoutDashboard, section: 'main' },
+    { id: 'dashboard', label: t.navHome, icon: LayoutDashboard, section: 'main' },
     { id: 'speak', label: t.navSpeak, icon: Mic, section: 'main' },
     { id: 'review', label: t.navReview, icon: ClipboardCheck, badge: pendingReviewCount || undefined, section: 'main' },
     { id: 'summary', label: t.navDashboard, icon: BarChart3, section: 'main' },
     { id: 'register', label: t.navRegister, icon: BookOpen, section: 'main' },
-    { id: 'supervisor', label: 'Supervisor', icon: UserCheck, section: 'more' },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: pendingReviewCount || undefined, section: 'more' },
-    { id: 'settings', label: 'Settings', icon: Settings, section: 'more' },
-    { id: 'health', label: 'API Health', icon: Wifi, section: 'advanced' },
+    { id: 'supervisor', label: t.navSupervisor, icon: UserCheck, section: 'more' },
+    { id: 'notifications', label: t.navNotifications, icon: Bell, badge: pendingReviewCount || undefined, section: 'more' },
+    { id: 'settings', label: t.navSettings, icon: Settings, section: 'more' },
+    { id: 'health', label: t.navHealth, icon: Wifi, section: 'advanced' },
     { id: 'memory', label: t.navMemory, icon: Database, section: 'advanced' },
     { id: 'accuracy', label: t.navAccuracy, icon: ShieldAlert, section: 'footer' },
   ];
@@ -305,7 +287,6 @@ export const App: React.FC = () => {
   const effectiveCollapsed = dockCollapsed && !mobileMenuOpen;
 
   const workerInitial = worker?.name ? worker.name[0].toUpperCase() : '?';
-  const greeting = getTimeGreeting();
 
   // Navbar still handles auth modals — render it hidden to keep modal logic
   const [showNavbarAuthModal, setShowNavbarAuthModal] = useState(false);
@@ -340,7 +321,7 @@ export const App: React.FC = () => {
       setShowNavbarAuthModal(false);
       setAuthPin('');
     } catch (err: any) {
-      setAuthError(err.message || 'Authentication failed');
+      setAuthError(err.message || t.authFailed);
     } finally {
       setAuthBusy(false);
     }
@@ -379,15 +360,15 @@ export const App: React.FC = () => {
           </div>
           {!effectiveCollapsed && (
             <div>
-              <div style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '-0.02em', color: 'var(--text-primary)', lineHeight: 1.2 }}>BolBahi</div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 500 }}>v1.2 · Field Assistant</div>
+              <div style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '-0.02em', color: 'var(--text-primary)', lineHeight: 1.2 }}>{t.appTitle}</div>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 500 }}>{t.fieldAssistantVer}</div>
             </div>
           )}
           <button
             type="button"
             className="mobile-dock-close"
             data-testid="mobile-menu-close"
-            aria-label="Close navigation menu"
+            aria-label={t.closeMenu}
             onClick={(e) => {
               e.stopPropagation();
               setMobileMenuOpen(false);
@@ -402,7 +383,7 @@ export const App: React.FC = () => {
           type="button"
           className="dock-collapse-btn"
           onClick={() => setDockCollapsed(c => !c)}
-          aria-label={dockCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={dockCollapsed ? t.expandSidebar : t.collapseSidebar}
           style={{
             position: 'absolute', top: 60, right: -14,
             width: 28, height: 28, borderRadius: '50%',
@@ -419,7 +400,7 @@ export const App: React.FC = () => {
         {/* Nav items */}
         <nav style={{ flex: 1, overflowY: 'auto', padding: '8px 10px', display: 'flex', flexDirection: 'column' }}>
           {/* MAIN */}
-          {!effectiveCollapsed && <div className="dock-section-label">MAIN</div>}
+          {!effectiveCollapsed && <div className="dock-section-label">{t.sectionMain}</div>}
           {mainItems.map(item => {
             const isActive = currentScreen === item.id;
             const Icon = item.icon;
@@ -454,7 +435,7 @@ export const App: React.FC = () => {
           })}
 
           {/* MORE */}
-          {!effectiveCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>MORE</div>}
+          {!effectiveCollapsed && <div className="dock-section-label" style={{ marginTop: 10 }}>{t.sectionMore}</div>}
           {effectiveCollapsed && <div style={{ height: 1, background: 'var(--glass-border)', margin: '10px 0' }} />}
           {moreItems.map(item => {
             const isActive = currentScreen === item.id;
@@ -498,12 +479,12 @@ export const App: React.FC = () => {
               aria-controls="sidebar-advanced-menu"
               className={`dock-advanced-toggle${isAdvancedActive && !advancedOpen ? ' active-parent' : ''}`}
               onClick={() => setAdvancedOpen((o) => !o)}
-              title={effectiveCollapsed ? 'Advanced' : undefined}
+              title={effectiveCollapsed ? t.sectionAdvanced : undefined}
             >
               <SlidersHorizontal size={16} />
               {!effectiveCollapsed && (
                 <>
-                  <span style={{ flex: 1 }}>Advanced</span>
+                  <span style={{ flex: 1 }}>{t.sectionAdvanced}</span>
                   {isAdvancedActive && !advancedOpen && (
                     <span
                       aria-hidden="true"
@@ -574,8 +555,8 @@ export const App: React.FC = () => {
               setMobileMenuOpen(false);
               setShowNavbarAuthModal(true);
             }}
-            title={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
-            aria-label={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
+            title={worker ? `${worker.name} · ${worker.role}` : t.signInRegister}
+            aria-label={worker ? `${worker.name} · ${worker.role}` : t.signInRegister}
             style={{
               width: '100%',
               minHeight: 44,
@@ -620,7 +601,7 @@ export const App: React.FC = () => {
                   </>
                 ) : (
                   <span style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                    Sign in / Register
+                    {t.signInRegister}
                   </span>
                 )}
               </span>
@@ -634,8 +615,8 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => setIsDarkMode(d => !d)}
                 style={{ background: 'none', border: '1px solid var(--glass-border)', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                title={isDarkMode ? 'Light mode' : 'Dark mode'}
-                aria-label="Toggle dark mode"
+                title={isDarkMode ? t.lightMode : t.darkMode}
+                aria-label={isDarkMode ? t.lightMode : t.darkMode}
               >
                 {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
               </button>
@@ -645,8 +626,8 @@ export const App: React.FC = () => {
                   data-testid="sidebar-lang-btn"
                   onClick={() => setShowLangMenu(m => !m)}
                   style={{ background: 'none', border: '1px solid var(--glass-border)', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                  title="Change language"
-                  aria-label="Change language"
+                  title={t.changeLanguage}
+                  aria-label={t.changeLanguage}
                 >
                   <Globe size={16} />
                 </button>
@@ -693,7 +674,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               data-testid="mobile-menu-btn"
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-label={mobileMenuOpen ? t.closeMenu : t.openMenu}
               aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen((o) => !o)}
               style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-primary)' }}
@@ -706,13 +687,13 @@ export const App: React.FC = () => {
               color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontWeight: 800, fontSize: 17, fontFamily: 'var(--font-serif)'
             }}>ब</div>
-            <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-primary)' }}>BolBahi</span>
+            <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-primary)' }}>{t.appTitle}</span>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
               onClick={() => setIsDarkMode(d => !d)}
-              aria-label="Toggle dark mode"
+              aria-label={isDarkMode ? t.lightMode : t.darkMode}
               style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-secondary)' }}
             >
               {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
@@ -721,7 +702,7 @@ export const App: React.FC = () => {
               type="button"
               data-testid="mobile-auth-btn"
               onClick={() => setShowNavbarAuthModal(true)}
-              aria-label={worker ? `${worker.name} · ${worker.role}` : 'Sign in / Register'}
+              aria-label={worker ? `${worker.name} · ${worker.role}` : t.signInRegister}
               style={{ background: 'none', border: '1px solid var(--glass-border)', borderRadius: 10, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-secondary)' }}
             >
               <UserCheck size={16} />
@@ -939,6 +920,7 @@ export const App: React.FC = () => {
 
         {currentScreen === 'supervisor' && (
           <SupervisorScreen
+            lang={lang}
             worker={worker}
             onOpenAuthModal={() => setShowNavbarAuthModal(true)}
           />
@@ -968,6 +950,7 @@ export const App: React.FC = () => {
 
         {currentScreen === 'notifications' && (
           <NotificationsScreen
+            lang={lang}
             records={records}
             onNavigate={(s) => navigate(s)}
             onRecordsRefresh={refreshRecordsFromServer}
@@ -978,11 +961,11 @@ export const App: React.FC = () => {
       {/* Mobile bottom dock */}
       <nav className="mobile-bottom-dock" aria-label="Mobile navigation">
         {[
-          { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-          { id: 'speak', label: 'Speak', icon: Mic },
-          { id: 'review', label: 'Review', icon: ClipboardCheck },
-          { id: 'register', label: 'Register', icon: BookOpen },
-          { id: 'settings', label: 'More', icon: Settings },
+          { id: 'dashboard', label: t.navHome, icon: LayoutDashboard },
+          { id: 'speak', label: t.navSpeak, icon: Mic },
+          { id: 'review', label: t.navReview, icon: ClipboardCheck },
+          { id: 'register', label: t.navRegister, icon: BookOpen },
+          { id: 'settings', label: t.navMore, icon: Settings },
         ].map(item => {
           const isActive = currentScreen === item.id;
           const Icon = item.icon;
@@ -1011,7 +994,7 @@ export const App: React.FC = () => {
         >
           <div className="glass-panel-strong" style={{ maxWidth: 420, width: '100%', padding: 28, borderRadius: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Worker Account</h2>
+              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>{t.workerAccount}</h2>
               <button onClick={() => setShowNavbarAuthModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.3rem', color: 'var(--text-muted)' }}>×</button>
             </div>
             {worker ? (
@@ -1036,7 +1019,7 @@ export const App: React.FC = () => {
                   }}
                   style={{ width: '100%', padding: '10px 0', borderRadius: 10, background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.3)', color: '#dc2626', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                 >
-                  <LogOut size={16} /> Sign Out
+                  <LogOut size={16} /> {t.signOut}
                 </button>
               </div>
             ) : (
@@ -1048,7 +1031,7 @@ export const App: React.FC = () => {
                     className={authTab === 'register' ? 'btn-primary' : 'btn-secondary'}
                     style={{ flex: 1, minHeight: 38, background: authTab === 'register' ? 'var(--terracotta-gradient)' : undefined, border: authTab === 'register' ? 'none' : undefined }}
                   >
-                    Register Worker
+                    {t.registerWorkerTab}
                   </button>
                   <button
                     type="button"
@@ -1056,7 +1039,7 @@ export const App: React.FC = () => {
                     className={authTab === 'login' ? 'btn-primary' : 'btn-secondary'}
                     style={{ flex: 1, minHeight: 38, background: authTab === 'login' ? 'var(--terracotta-gradient)' : undefined, border: authTab === 'login' ? 'none' : undefined }}
                   >
-                    Sign In
+                    {t.signInTab}
                   </button>
                 </div>
 
@@ -1070,38 +1053,38 @@ export const App: React.FC = () => {
                   {authTab === 'register' && (
                     <>
                       <div>
-                        <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Full Name *</label>
-                        <input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder="e.g. Meena Devi" />
+                        <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>{t.fullNameReq}</label>
+                        <input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder={t.fullNamePlaceholder} />
                       </div>
                       <div className="grid-2" style={{ gap: 10 }}>
                         <div>
-                          <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Role</label>
+                          <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>{t.roleLabel}</label>
                           <select value={authRole} onChange={(e) => setAuthRole(e.target.value as WorkerRole)}>
-                            <option value="ASHA">ASHA Worker</option>
-                            <option value="ANM">ANM</option>
-                            <option value="Anganwadi">Anganwadi Worker</option>
-                            <option value="Supervisor">Supervisor / Block Coordinator</option>
+                            <option value="ASHA">{t.roleAsha}</option>
+                            <option value="ANM">{t.roleAnm}</option>
+                            <option value="Anganwadi">{t.roleAnganwadi}</option>
+                            <option value="Supervisor">{t.roleSupervisor}</option>
                           </select>
                         </div>
                         <div>
-                          <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Village / Area</label>
-                          <input type="text" value={authVillage} onChange={(e) => setAuthVillage(e.target.value)} placeholder="e.g. Kalyanpur" />
+                          <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>{t.villageAreaLabel}</label>
+                          <input type="text" value={authVillage} onChange={(e) => setAuthVillage(e.target.value)} placeholder={t.villagePlaceholder} />
                         </div>
                       </div>
                     </>
                   )}
                   <div>
-                    <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>Phone Number *</label>
-                    <input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} placeholder="10-digit mobile number" />
+                    <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>{t.phoneReq}</label>
+                    <input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} placeholder={t.phonePlaceholder} />
                   </div>
                   <div>
-                    <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>4+ Digit PIN *</label>
-                    <input type="password" required minLength={4} value={authPin} onChange={(e) => setAuthPin(e.target.value)} placeholder="Create or enter PIN" />
+                    <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: 4 }}>{t.pinReq}</label>
+                    <input type="password" required minLength={4} value={authPin} onChange={(e) => setAuthPin(e.target.value)} placeholder={t.pinPlaceholder} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
-                    <button type="button" onClick={() => setShowNavbarAuthModal(false)} className="btn-secondary">Cancel</button>
+                    <button type="button" onClick={() => setShowNavbarAuthModal(false)} className="btn-secondary">{t.cancel}</button>
                     <button type="submit" disabled={authBusy} className="btn-primary" style={{ background: 'var(--terracotta-gradient)', border: 'none' }}>
-                      {authBusy ? 'Saving...' : (authTab === 'register' ? 'Create Account' : 'Sign In')}
+                      {authBusy ? t.saving : (authTab === 'register' ? t.createAccount : t.signInTab)}
                     </button>
                   </div>
                 </form>

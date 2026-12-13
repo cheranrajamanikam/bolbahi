@@ -1,5 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Language, translations } from '../i18n';
+import {
+  formatLocalizedDate,
+  formatLocalizedNumber,
+  getLocalizedBeneficiaryTypeLabel,
+  getLocalizedCertaintyLabel,
+  getLocalizedFieldLabel,
+  getLocalizedIssueMessage,
+  getLocalizedStatusLabel,
+  getTranslation,
+  Language,
+  NATIVE_LANGUAGES
+} from '../i18n';
 import { getRoleTemplateConfig, ROLE_TEMPLATES, RoleTemplateId, setRoleTemplateConfig } from '../preferences';
 import {
   acknowledgeDangerFlag,
@@ -10,6 +21,8 @@ import {
   getRecordHistory,
   patchRecord,
   RecordHistoryEntry,
+  TranslatedRecordFields,
+  translateRecordsApi,
   undoRecordCorrection
 } from '../api';
 import {
@@ -40,7 +53,9 @@ import {
   Edit3,
   Save,
   Clock,
-  History
+  History,
+  Languages,
+  Loader2
 } from 'lucide-react';
 
 interface ReviewScreenProps {
@@ -70,7 +85,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   onGoToDashboard,
   onAskAssistant
 }) => {
-  const t = translations[lang] || translations.hi;
+  const t = getTranslation(lang);
+  const targetLangNative = NATIVE_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || lang;
 
   const [activeHighlightQuote, setActiveHighlightQuote] = useState<string | null>(null);
   const [tappedEvidence, setTappedEvidence] = useState<{ recordId: string; entry: FieldIntegrityEntry } | null>(null);
@@ -95,6 +111,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [openHistoryId, setOpenHistoryId] = useState<string | null>(null);
   const [historyMap, setHistoryMap] = useState<Record<string, RecordHistoryEntry[]>>({});
   const [stampedRecordId, setStampedRecordId] = useState<{ id: string; label: string } | null>(null);
+  const [showTranslated, setShowTranslated] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translatedCache, setTranslatedCache] = useState<Record<string, Record<string, TranslatedRecordFields>>>({});
   const stampTimeoutRef = React.useRef<any>(null);
 
   const triggerStamp = (id: string, label: string) => {
@@ -122,6 +141,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   };
 
   useEffect(() => {
+    setShowTranslated(false);
+  }, [lang]);
+
+  useEffect(() => {
     let active = true;
     const named = records.filter((r) => r.fields.name?.value);
     Promise.all(
@@ -142,6 +165,38 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     if (!aBlocking && bBlocking) return 1;
     return 0;
   });
+
+  const handleToggleTranslate = async () => {
+    if (showTranslated) {
+      setShowTranslated(false);
+      return;
+    }
+    setErrorMessage(null);
+    const ids = sortedRecords.slice(0, 30).map((r) => r.id);
+    if (ids.length === 0) {
+      setShowTranslated(true);
+      return;
+    }
+    const existing = translatedCache[lang] || {};
+    const missing = ids.filter((id) => !existing[id]);
+    if (missing.length === 0) {
+      setShowTranslated(true);
+      return;
+    }
+    setTranslating(true);
+    try {
+      const res = await translateRecordsApi(missing, lang);
+      setTranslatedCache((prev) => ({
+        ...prev,
+        [lang]: { ...(prev[lang] || {}), ...res.translations }
+      }));
+      setShowTranslated(true);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Translation failed');
+    } finally {
+      setTranslating(false);
+    }
+  };
 
   const handleReadBack = async (record: BeneficiaryRecord) => {
     setErrorMessage(null);
@@ -197,10 +252,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       });
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setEditingRecordId(null);
-      triggerStamp(recordId, 'SAVED');
-      setStatusMessage('Partial changes saved safely. Original transcript preserved.');
+      triggerStamp(recordId, t.savedStamp);
+      setStatusMessage(t.savedStamp);
     } catch (err: any) {
-      setErrorMessage('Failed to save partial edits: ' + err.message);
+      setErrorMessage(err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -215,10 +270,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       const res = await applyRecordCorrection(recordId, text, 'text');
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
       setCorrectionInputs((prev) => ({ ...prev, [recordId]: '' }));
-      triggerStamp(recordId, 'SAVED');
-      setStatusMessage('Correction applied and audit history updated.');
+      triggerStamp(recordId, t.savedStamp);
+      setStatusMessage(`${t.applyCorrection}: ${t.savedStamp}`);
     } catch (err: any) {
-      setErrorMessage('Failed to apply correction: ' + err.message);
+      setErrorMessage(err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -230,9 +285,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     try {
       const res = await undoRecordCorrection(recordId);
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
-      setStatusMessage('Reverted last correction.');
+      setStatusMessage(t.undoCorrection);
     } catch (err: any) {
-      setErrorMessage('Undo failed: ' + err.message);
+      setErrorMessage(err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -244,17 +299,17 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     try {
       const res = await confirmRecordApi(recordId);
       if (!res.success) {
-        setErrorMessage(res.error?.blockingReasons?.join(' | ') || 'Record still has missing required details.');
+        setErrorMessage(res.error?.blockingReasons?.join(' | ') || t.blockingReasonTitle);
         if (res.record?.id) {
           onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
         }
         return;
       }
       onRecordsUpdated(records.map((r) => (r.id === recordId ? res.record : r)));
-      triggerStamp(recordId, 'CONFIRMED');
-      setStatusMessage('Record officially confirmed!');
+      triggerStamp(recordId, t.confirmedStamp);
+      setStatusMessage(t.confirmedBadge);
     } catch (err: any) {
-      setErrorMessage('Confirmation failed: ' + err.message);
+      setErrorMessage(err.message);
     } finally {
       setProcessingRecordId(null);
     }
@@ -265,9 +320,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     try {
       const res = await acknowledgeDangerFlag(flagId);
       onRecordsUpdated(records.map((r) => (r.id === res.record.id ? res.record : r)));
-      setStatusMessage('Danger flag acknowledged (ANM informed).');
+      setStatusMessage(t.anmInformedDone);
     } catch (err: any) {
-      setErrorMessage('Failed to acknowledge flag: ' + err.message);
+      setErrorMessage(err.message);
     }
   };
 
@@ -286,6 +341,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     );
   };
 
+  const translatedMap = showTranslated ? (translatedCache[lang] || {}) : {};
+
   return (
     <div className="page-container">
       <div className="page-header">
@@ -297,17 +354,45 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {records.length > 0 && (
+            <button
+              type="button"
+              data-testid="toggle-translate-records"
+              onClick={handleToggleTranslate}
+              disabled={translating}
+              className={showTranslated ? 'btn-blue' : 'btn-secondary'}
+              style={{ minHeight: 44 }}
+            >
+              {translating ? <Loader2 size={16} className="spin" /> : <Languages size={16} />}
+              {translating
+                ? t.translatingBtn
+                : showTranslated
+                  ? t.showOriginalBtn
+                  : `${t.translateToBtnPrefix} ${targetLangNative}`}
+            </button>
+          )}
           {onAskAssistant && (
             <button onClick={onAskAssistant} className="btn-secondary">
-              Return Later / Speak More
+              {t.returnLaterSpeakMore}
             </button>
           )}
           <button onClick={onGoToDashboard} className="btn-blue">
-            <span>View Aaj Ka Hisaab</span>
+            <span>{t.viewAajKaHisaab}</span>
             <ArrowRight size={16} />
           </button>
         </div>
       </div>
+
+      {showTranslated && (
+        <div
+          data-testid="machine-translated-banner"
+          className="badge badge-info"
+          style={{ width: '100%', padding: '10px 14px', borderRadius: 10, marginBottom: 14, whiteSpace: 'normal' }}
+        >
+          <Languages size={15} />
+          <span>{t.machineTranslatedBadge}</span>
+        </div>
+      )}
 
       {statusMessage && (
         <div className="badge badge-success" style={{ width: '100%', padding: '10px 14px', borderRadius: 8, marginBottom: 16, justifyContent: 'flex-start' }}>
@@ -326,20 +411,20 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       {reconciliation && (
         <div className="glass-panel" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.86rem' }}>
-            <strong>Fieldwork Reconciliation:</strong>
+            <strong>{t.reconciliationLabel}</strong>
             {reconciliation.visitsMentioned !== undefined && (
-              <span className="badge badge-neutral">Mentioned: {reconciliation.visitsMentioned}</span>
+              <span className="badge badge-neutral">{t.mentionedLabel} {formatLocalizedNumber(reconciliation.visitsMentioned, lang)}</span>
             )}
-            <span className="badge badge-info">Records: {reconciliation.recordsFound}</span>
-            <span className="badge badge-success">Confirmed: {reconciliation.recordsConfirmed}</span>
+            <span className="badge badge-info">{t.recordsLabel} {formatLocalizedNumber(reconciliation.recordsFound, lang)}</span>
+            <span className="badge badge-success">{t.confirmedLabel} {formatLocalizedNumber(reconciliation.recordsConfirmed, lang)}</span>
             {(reconciliation.unresolvedVisitsCount ?? 0) > 0 && (
-              <span className="badge badge-warning">Unresolved visits: {reconciliation.unresolvedVisitsCount}</span>
+              <span className="badge badge-warning">{t.unresolvedVisitsLabel} {formatLocalizedNumber(reconciliation.unresolvedVisitsCount!, lang)}</span>
             )}
             {(reconciliation.duplicateRecordIds?.length ?? 0) > 0 && (
-              <span className="badge badge-warning">Possible duplicates: {reconciliation.duplicateRecordIds!.length}</span>
+              <span className="badge badge-warning">{t.possibleDupesLabel} {formatLocalizedNumber(reconciliation.duplicateRecordIds!.length, lang)}</span>
             )}
             {(reconciliation.contradictions?.length ?? 0) > 0 && (
-              <span className="badge badge-danger">Contradictions: {reconciliation.contradictions!.length}</span>
+              <span className="badge badge-danger">{t.contradictionsLabel} {formatLocalizedNumber(reconciliation.contradictions!.length, lang)}</span>
             )}
           </div>
           {reconciliation.warning && (
@@ -353,7 +438,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       {/* Config-driven Role Template Selector (Feature 12) */}
       <div className="glass-panel" data-testid="role-template-strip" style={{ padding: '10px 14px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ fontSize: '0.84rem' }}>Role Field Template:</strong>
+          <strong style={{ fontSize: '0.84rem' }}>{t.roleTemplateLabel}</strong>
           {(['ASHA', 'ANM', 'Anganwadi'] as RoleTemplateId[]).map((rid) => (
             <button
               key={rid}
@@ -364,12 +449,12 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               className={roleTemplate === rid ? 'btn-primary' : 'btn-secondary'}
               style={{ minHeight: 36, padding: '4px 12px', fontSize: '0.8rem' }}
             >
-              {rid}
+              {rid === 'ASHA' ? t.roleAsha : rid === 'ANM' ? t.roleAnm : t.roleAnganwadi}
             </button>
           ))}
         </div>
         <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-          {ROLE_TEMPLATES[roleTemplate].title}: {ROLE_TEMPLATES[roleTemplate].trackedFields.map((f) => f.label).join(' · ')}
+          {ROLE_TEMPLATES[roleTemplate].trackedFields.map((f) => getLocalizedFieldLabel(f.key, lang, f.label)).join(' · ')}
         </span>
       </div>
 
@@ -378,7 +463,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           <Clock size={36} color="var(--text-muted)" style={{ marginBottom: 12 }} />
           <h3>{t.noRecords}</h3>
           <p style={{ color: 'var(--text-muted)', marginTop: 6 }}>
-            Start a voice debrief in Speak, or open Register to edit any previously saved partial record.
+            {t.reviewEmptyDesc}
           </p>
         </div>
       ) : (
@@ -387,10 +472,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           <div className="surface-card" style={{ flex: 0.85, minWidth: 260, position: 'sticky', top: 110 }}>
             <h3 style={{ fontSize: '1rem', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
               <FileText size={16} color="var(--brand-blue)" />
-              Original Source Transcript
+              {t.sourceTranscriptTitle}
             </h3>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-              Click any extracted field to highlight its exact supporting words.
+              {t.sourceTranscriptHint}
             </p>
             {renderHighlightedTranscript()}
           </div>
@@ -402,6 +487,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               const warningIssues = record.issues.filter((i) => i.severity === 'warning');
               const isConfirmed = record.status === 'confirmed';
               const isEditing = editingRecordId === record.id;
+              const tr = translatedMap[record.id];
 
               return (
                 <div
@@ -417,17 +503,17 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-                          {record.fields.name?.value || `Visit Entry #${idx + 1}`}
+                          {tr?.name || record.fields.name?.value || `${t.visitEntryPrefix} #${formatLocalizedNumber(idx + 1, lang)}`}
                         </span>
                         <span className={`badge ${isConfirmed ? 'badge-success' : blockingIssues.length > 0 ? 'badge-warning' : 'badge-info'}`}>
-                          {record.status.replace(/_/g, ' ').toUpperCase()}
+                          {getLocalizedStatusLabel(record.status, lang)}
                         </span>
                         {stampedRecordId?.id === record.id && (
                           <span data-testid="ink-stamp-saved" className="ink-stamp-seal">{stampedRecordId.label}</span>
                         )}
                       </div>
                       <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                        “{record.segmentTranscript}”
+                        “{tr?.segmentTranscript || record.segmentTranscript}”
                       </p>
                     </div>
 
@@ -438,7 +524,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                       </button>
                       <button onClick={() => (isEditing ? setEditingRecordId(null) : startEdit(record))} className="btn-secondary" style={{ minHeight: 36, padding: '6px 12px', fontSize: '0.82rem' }}>
                         <Edit3 size={14} />
-                        {isEditing ? 'Cancel' : 'Edit'}
+                        {isEditing ? t.cancel : t.editBtn}
                       </button>
                       <button
                         type="button"
@@ -448,7 +534,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         style={{ minHeight: 36, padding: '6px 12px', fontSize: '0.82rem' }}
                       >
                         <History size={14} />
-                        History
+                        {t.historyBtn}
                       </button>
                     </div>
                   </div>
@@ -458,14 +544,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                     <div style={{ backgroundColor: 'var(--color-warning-bg)', border: '1px solid var(--color-warning-border)', borderRadius: 10, padding: '12px 14px', marginBottom: 14 }}>
                       <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--color-warning-text)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
                         <AlertTriangle size={15} />
-                        Missing or Unclear Information
+                        {t.missingUnclearBanner}
                       </div>
                       <ul style={{ paddingLeft: 18, margin: 0, fontSize: '0.85rem', color: 'var(--color-warning-text)' }}>
                         {blockingIssues.map((iss, i) => (
-                          <li key={i} style={{ marginBottom: 3 }}>{formatFriendlyIssue(iss)}</li>
+                          <li key={i} style={{ marginBottom: 3 }}>{getLocalizedIssueMessage(iss.code, formatFriendlyIssue(iss), lang)}</li>
                         ))}
                         {warningIssues.map((iss, i) => (
-                          <li key={`w_${i}`} style={{ marginBottom: 3 }}>{formatFriendlyIssue(iss)}</li>
+                          <li key={`w_${i}`} style={{ marginBottom: 3 }}>{getLocalizedIssueMessage(iss.code, formatFriendlyIssue(iss), lang)}</li>
                         ))}
                       </ul>
                     </div>
@@ -476,56 +562,56 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                     <div style={{ backgroundColor: 'var(--bg-subtle)', padding: 14, borderRadius: 10, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className="grid-2" style={{ gap: 10 }}>
                         <div>
-                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Beneficiary Name</label>
-                          <input type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder="Enter name" />
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t.editNameLabel}</label>
+                          <input type="text" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder={t.editNamePlaceholder} />
                         </div>
                         <div>
-                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Beneficiary Type</label>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t.editTypeLabel}</label>
                           <select value={editForm.beneficiaryType} onChange={(e) => setEditForm({ ...editForm, beneficiaryType: e.target.value as BeneficiaryType })}>
-                            <option value="">Select type...</option>
-                            <option value="pregnant_woman">Pregnant Woman</option>
-                            <option value="newborn">Newborn</option>
-                            <option value="child">Child</option>
+                            <option value="">{t.selectTypeOption}</option>
+                            <option value="pregnant_woman">{t.typePregnantWoman}</option>
+                            <option value="newborn">{t.typeNewborn}</option>
+                            <option value="child">{t.typeChild}</option>
                           </select>
                         </div>
                       </div>
                       <div className="grid-2" style={{ gap: 10 }}>
                         <div>
-                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Location / Village</label>
-                          <input type="text" value={editForm.place} onChange={(e) => setEditForm({ ...editForm, place: e.target.value })} placeholder="e.g. Kalyanpur" />
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t.editLocationLabel}</label>
+                          <input type="text" value={editForm.place} onChange={(e) => setEditForm({ ...editForm, place: e.target.value })} placeholder={t.editLocationPlaceholder} />
                         </div>
                         <div>
-                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Follow-up Note</label>
-                          <input type="text" value={editForm.followUpText} onChange={(e) => setEditForm({ ...editForm, followUpText: e.target.value })} placeholder="e.g. Visit next week" />
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t.editFollowUpLabel}</label>
+                          <input type="text" value={editForm.followUpText} onChange={(e) => setEditForm({ ...editForm, followUpText: e.target.value })} placeholder={t.editFollowUpPlaceholder} />
                         </div>
                       </div>
                       <div className="grid-2" style={{ gap: 10 }}>
                         <div>
-                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Gestation (Pregnant Woman)</label>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t.editGestationLabel}</label>
                           <div style={{ display: 'flex', gap: 6 }}>
-                            <input type="number" min={1} max={44} value={editForm.gestationValue} onChange={(e) => setEditForm({ ...editForm, gestationValue: e.target.value })} placeholder="e.g. 7" style={{ flex: 1 }} />
+                            <input type="number" min={1} max={44} value={editForm.gestationValue} onChange={(e) => setEditForm({ ...editForm, gestationValue: e.target.value })} placeholder="7" style={{ flex: 1 }} />
                             <select value={editForm.gestationUnit} onChange={(e) => setEditForm({ ...editForm, gestationUnit: e.target.value as 'months' | 'weeks' })} style={{ width: 'auto' }}>
-                              <option value="months">months</option>
-                              <option value="weeks">weeks</option>
+                              <option value="months">{t.unitMonths}</option>
+                              <option value="weeks">{t.unitWeeks}</option>
                             </select>
                           </div>
                         </div>
                         <div>
-                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Age (Newborn / Child)</label>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>{t.editAgeLabel}</label>
                           <div style={{ display: 'flex', gap: 6 }}>
-                            <input type="number" min={1} max={180} value={editForm.ageValue} onChange={(e) => setEditForm({ ...editForm, ageValue: e.target.value })} placeholder="e.g. 14" style={{ flex: 1 }} />
+                            <input type="number" min={1} max={180} value={editForm.ageValue} onChange={(e) => setEditForm({ ...editForm, ageValue: e.target.value })} placeholder="14" style={{ flex: 1 }} />
                             <select value={editForm.ageUnit} onChange={(e) => setEditForm({ ...editForm, ageUnit: e.target.value as any })} style={{ width: 'auto' }}>
-                              <option value="days">days</option>
-                              <option value="weeks">weeks</option>
-                              <option value="months">months</option>
-                              <option value="years">years</option>
+                              <option value="days">{t.unitDays}</option>
+                              <option value="weeks">{t.unitWeeks}</option>
+                              <option value="months">{t.unitMonths}</option>
+                              <option value="years">{t.unitYears}</option>
                             </select>
                           </div>
                         </div>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                         <button onClick={() => handleSavePartial(record.id)} disabled={processingRecordId === record.id} className="btn-blue" style={{ minHeight: 38 }}>
-                          <Save size={15} /> Save Partially
+                          <Save size={15} /> {t.savePartiallyBtn}
                         </button>
                       </div>
                     </div>
@@ -536,13 +622,26 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         {classifyRecordFieldIntegrity(record).map((entry) => {
                           const hasQuote = Boolean(entry.quote && entry.status !== 'Missing');
                           const isTapped = tappedEvidence?.recordId === record.id && tappedEvidence.entry.field === entry.field;
+                          const rawDisp = entry.valueDisplay === 'Not provided by worker'
+                            ? t.blockingReasonTitle.replace(/[:：].*$/, '').trim() && (entry.status === 'Missing' ? t.certaintyMissing : entry.valueDisplay)
+                            : entry.field === 'beneficiaryType' && record.fields.beneficiaryType?.value
+                              ? getLocalizedBeneficiaryTypeLabel(record.fields.beneficiaryType.value, lang)
+                              : entry.valueDisplay;
+                          const translatedDisplay =
+                            entry.field === 'name' && tr?.name ? tr.name
+                              : entry.field === 'place' && tr?.place ? tr.place
+                              : entry.field === 'gestation' && tr?.gestation ? tr.gestation
+                              : entry.field === 'age' && tr?.age ? tr.age
+                              : entry.field === 'followUp' && tr?.followUp ? tr.followUp
+                              : entry.field === 'symptoms' && tr?.symptoms?.length ? tr.symptoms.join(', ')
+                              : rawDisp;
                           return (
                             <button
                               type="button"
                               key={entry.field}
                               data-testid="evidence-field-btn"
                               aria-expanded={isTapped}
-                              aria-label={`${entry.label}: ${entry.valueDisplay}. Status ${entry.status}. Tap to inspect transcript evidence.`}
+                              aria-label={`${entry.label}: ${translatedDisplay}. ${getLocalizedCertaintyLabel(entry.status, lang)}`}
                               onClick={() => {
                                 if (isTapped) {
                                   setTappedEvidence(null);
@@ -552,7 +651,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                   setActiveHighlightQuote(hasQuote && entry.quote ? entry.quote : null);
                                 }
                               }}
-                              title={entry.reason || (hasQuote ? 'Tap to view exact transcript words' : 'Tap to check evidence status')}
+                              title={entry.reason || t.tapToCheckEvidence}
                               style={{
                                 minHeight: 44,
                                 width: '100%',
@@ -571,12 +670,12 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                               }}
                             >
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{entry.label}</span>
+                                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{getLocalizedFieldLabel(entry.field, lang, entry.label)}</span>
                                 <span className={`badge ${INTEGRITY_BADGE_CLASS[entry.status]}`} style={{ fontSize: '0.66rem', padding: '1px 6px' }}>
-                                  {entry.status}
+                                  {getLocalizedCertaintyLabel(entry.status, lang)}
                                 </span>
                               </div>
-                              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{entry.valueDisplay}</div>
+                              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{translatedDisplay}</div>
                               {hasQuote && entry.quote ? (
                                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 3 }}>
                                   “{entry.quote}”
@@ -586,12 +685,12 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                 </div>
                               ) : (
                                 <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 3, fontStyle: 'italic' }}>
-                                  Tap to check evidence
+                                  {t.tapToCheckEvidence}
                                 </div>
                               )}
                               {entry.confirmationRequired && (
                                 <div style={{ fontSize: '0.68rem', color: 'var(--color-warning-text)', fontWeight: 600, marginTop: 2 }}>
-                                  Confirmation required
+                                  {t.confirmationRequired}
                                 </div>
                               )}
                             </button>
@@ -610,7 +709,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                           <div
                             data-testid="evidence-tap-drawer"
                             role="region"
-                            aria-label={`Transcript evidence for ${ev.label}`}
+                            aria-label={`${ev.label}`}
                             style={{
                               padding: '12px 14px',
                               borderRadius: 10,
@@ -623,8 +722,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <strong style={{ fontSize: '0.86rem' }}>{ev.label}: {ev.valueDisplay}</strong>
-                                <span className={`badge ${INTEGRITY_BADGE_CLASS[ev.status]}`}>{ev.status}</span>
+                                <strong style={{ fontSize: '0.86rem' }}>{getLocalizedFieldLabel(ev.field, lang, ev.label)}: {ev.valueDisplay}</strong>
+                                <span className={`badge ${INTEGRITY_BADGE_CLASS[ev.status]}`}>{getLocalizedCertaintyLabel(ev.status, lang)}</span>
                               </div>
                               <button
                                 type="button"
@@ -635,19 +734,19 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                 className="btn-ghost"
                                 style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}
                               >
-                                Close
+                                {t.closeBtn}
                               </button>
                             </div>
                             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                               {hasQuote && verbatimSegment ? (
                                 <>
-                                  <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Transcript segment: </span>
+                                  <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{t.transcriptSegmentLabel} </span>
                                   “{verbatimSegment}”
-                                  {ev.offsets && ev.offsets[1] > ev.offsets[0] ? ` (chars ${ev.offsets[0]}–${ev.offsets[1]})` : ''}
+                                  {ev.offsets && ev.offsets[1] > ev.offsets[0] ? ` (${ev.offsets[0]}–${ev.offsets[1]})` : ''}
                                 </>
                               ) : (
                                 <span style={{ color: 'var(--color-warning-text)', fontWeight: 600 }}>
-                                  No supporting words found in transcript
+                                  {t.noSupportingWords}
                                 </span>
                               )}
                             </div>
@@ -662,22 +761,22 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                     </div>
                   )}
 
-                  {/* Continuity Panel (prior confirmed visits & outstanding follow-ups — reference only) */}
+                  {/* Continuity Panel */}
                   {continuityMap[record.id] &&
                     (continuityMap[record.id].priorConfirmedVisits.length > 0 ||
                       continuityMap[record.id].outstandingFollowUps.length > 0) && (
                     <div style={{ padding: '10px 12px', borderRadius: 10, backgroundColor: 'var(--color-info-bg)', border: '1px solid var(--color-info-border)', marginBottom: 14, fontSize: '0.82rem' }}>
                       <div style={{ fontWeight: 700, color: 'var(--color-info-text)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                        <History size={14} /> Prior Confirmed Continuity (Reference only — updates require worker confirmation)
+                        <History size={14} /> {t.continuityTitle}
                       </div>
                       {continuityMap[record.id].priorConfirmedVisits.map((pv) => (
                         <div key={pv.recordId} style={{ color: 'var(--text-secondary)' }}>
-                          • Confirmed visit ({pv.confirmedAt ? new Date(pv.confirmedAt).toLocaleDateString() : 'prior'}): {pv.visitPurpose || pv.beneficiaryType || 'Visit'}{pv.detail ? ` · ${pv.detail}` : ''}{pv.place ? ` · ${pv.place}` : ''} [Source: <code>{pv.recordId}</code>]
+                          • {pv.confirmedAt ? formatLocalizedDate(pv.confirmedAt, lang) : t.confirmedLabel}: {pv.visitPurpose || pv.beneficiaryType || ''}{pv.detail ? ` · ${pv.detail}` : ''}{pv.place ? ` · ${pv.place}` : ''} [<code>{pv.recordId}</code>]
                         </div>
                       ))}
                       {continuityMap[record.id].outstandingFollowUps.map((fu) => (
                         <div key={fu.id} style={{ color: 'var(--text-secondary)' }}>
-                          • Open follow-up: {fu.note} ({fu.dueText}) [Source: <code>{fu.recordId}</code>]
+                          • {t.followUp} {fu.note} ({fu.dueText}) [<code>{fu.recordId}</code>]
                         </div>
                       ))}
                     </div>
@@ -708,10 +807,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                             </div>
                             <div style={{ fontSize: '0.8rem', marginTop: 2 }}>{flag.guidance}</div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                              Administrative checklist reminder only — not a medical diagnosis; worker &amp; ANM review required.
+                              {t.mohfwReminderNote}
                             </div>
                             <a href={flag.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.76rem', color: 'var(--brand-blue)', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 3 }}>
-                              Official MoHFW Source <ExternalLink size={11} />
+                              {t.officialMohfwSource} <ExternalLink size={11} />
                             </a>
                           </div>
                           {!flag.acknowledged ? (
@@ -770,15 +869,15 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                       }}
                     >
                       <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <History size={14} /> Append-Only Record Audit History
+                        <History size={14} /> {t.auditHistoryTitle}
                       </div>
                       {(historyMap[record.id] || []).length === 0 ? (
-                        <div className="text-muted">Loading history...</div>
+                        <div className="text-muted">{t.loadingHistory}</div>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {(historyMap[record.id] || []).map((h, hi) => (
                             <div key={hi} style={{ color: 'var(--text-secondary)' }}>
-                              <strong>[{new Date(h.when).toLocaleTimeString()}]</strong> <code>{h.what}</code> by <em>{h.who}</em> — {h.detail}
+                              <strong>[{formatLocalizedDate(h.when, lang, { hour: '2-digit', minute: '2-digit' })}]</strong> <code>{h.what}</code> · <em>{h.who}</em> — {h.detail}
                             </div>
                           ))}
                         </div>

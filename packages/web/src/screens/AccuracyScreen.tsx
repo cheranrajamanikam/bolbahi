@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Language, translations } from '../i18n';
+import { getTranslation, Language } from '../i18n';
 import { getEvalReport } from '../api';
 import {
   AlertTriangle,
@@ -18,7 +18,7 @@ interface AccuracyScreenProps {
 }
 
 export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
-  const t = translations[lang] || translations.en;
+  const t = getTranslation(lang);
   const [reportMarkdown, setReportMarkdown] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
@@ -51,10 +51,10 @@ export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
       {/* Header */}
       <div style={{ marginBottom: 24 }}>
         <h2 style={{ fontSize: '1.6rem', margin: 0, fontWeight: 700, letterSpacing: '-0.02em' }}>
-          Accuracy, Limitations & Clinical Governance
+          {t.accuracyTitle}
         </h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', margin: '4px 0 0' }}>
-          Honest disclosure of synthetic evaluations, language capabilities, and non-negotiable health safety boundaries.
+          {t.accuracySubtitle}
         </p>
       </div>
 
@@ -71,7 +71,7 @@ export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
           <ShieldAlert size={22} color="var(--color-danger)" />
           <h3 style={{ fontSize: '1.25rem', color: 'var(--color-danger-text)', margin: 0, fontWeight: 700 }}>
-            How Bolbahi Can Be Wrong & Limits of Use
+            {t.limitsWarningTitle}
           </h3>
         </div>
 
@@ -111,7 +111,7 @@ export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <Languages size={20} color="var(--vermilion)" />
           <h3 style={{ fontSize: '1.2rem', margin: 0, fontWeight: 700 }}>
-            Multilingual Capabilities & Support Matrix
+            {t.langCapabilitiesTitle}
           </h3>
         </div>
         <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: 16 }}>
@@ -179,12 +179,12 @@ export const AccuracyScreen: React.FC<AccuracyScreenProps> = ({ lang }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
           <FileCheck2 size={20} color="var(--vermilion)" />
           <h3 style={{ fontSize: '1.2rem', margin: 0, fontWeight: 700 }}>
-            Evaluation Benchmark Report (Synthetic Test Set: N=42)
+            {t.benchmarkReportTitle}
           </h3>
         </div>
 
         {loading ? (
-          <p style={{ color: 'var(--text-muted)' }}>Loading benchmark report...</p>
+          <p style={{ color: 'var(--text-muted)' }}>{t.loadingReport}</p>
         ) : (
           <div style={{
             fontSize: '0.88rem',

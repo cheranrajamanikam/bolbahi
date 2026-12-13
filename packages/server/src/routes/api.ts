@@ -24,6 +24,7 @@ import { LLMService } from '../llm-service.js';
 import { EmbeddingService } from '../embedding-service.js';
 import { MemoryService } from '../memory-service.js';
 import { renderHisaabPdf, renderRegisterPdf } from '../pdf-export.js';
+import { getExportStrings, normalizeExportLanguage } from '../export-i18n.js';
 import {
   extractWorkerId,
   hashPin,
@@ -1406,6 +1407,10 @@ export function createApiRouter(
 
   router.get('/aaj-ka-hisaab', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
+    const rawLang = typeof req.query.lang === 'string' && req.query.lang.trim() ? req.query.lang.trim() : undefined;
+    const lang = normalizeExportLanguage(rawLang || 'en');
+    const summaryLang = rawLang ? lang : 'hi';
+    const exp = getExportStrings(lang);
     const targetDate = typeof req.query.date === 'string' && req.query.date.trim()
       ? req.query.date.trim()
       : toIstDateString();
@@ -1432,26 +1437,27 @@ export function createApiRouter(
 
     const servicesRecorded = todayRecords.flatMap((r) => [
       ...r.fields.vaccinationsGiven.map((v) => v.value),
-      ...r.fields.vaccinationsPlanned.map((v) => `Planned: ${v.value}`),
+      ...r.fields.vaccinationsPlanned.map((v) => `${v.value}`),
       ...(r.fields.serviceProvided || []).map((s) => s.value),
-      ...(r.fields.medicineOrSupplement || []).map((m) => `Medicine: ${m.value}`)
+      ...(r.fields.medicineOrSupplement || []).map((m) => `${m.value}`)
     ]);
 
     const confirmedCount = todayRecords.filter((r) => r.status === 'confirmed').length;
     const incompleteCount = todayRecords.filter((r) => r.status === 'incomplete' || r.status === 'captured' || r.status === 'draft').length;
     const awaitingReviewCount = todayRecords.filter((r) => r.status === 'awaiting_review' || r.status === 'ready_for_confirmation').length;
     const openDangerFlags = todayRecords.flatMap((r) =>
-      r.dangerFlags.filter((f) => !f.acknowledged).map((f) => ({ ...f, recordId: r.id, beneficiaryName: r.fields.name?.value || 'Unnamed' }))
+      r.dangerFlags.filter((f) => !f.acknowledged).map((f) => ({ ...f, recordId: r.id, beneficiaryName: r.fields.name?.value || exp.unnamedEntry }))
     );
     const followUps = allFollowUps.filter((f) => f.status !== 'completed');
 
     const beneficiarySummaries = todayRecords.map((r, idx) => {
-      const name = r.fields.name?.value || `Unnamed Entry ${idx + 1}`;
-      const typeLabel = r.fields.beneficiaryType?.value?.replace('_', ' ') || 'visit';
+      const name = r.fields.name?.value || `${exp.unnamedEntry} ${idx + 1}`;
+      const rawType = r.fields.beneficiaryType?.value || 'unspecified';
+      const typeLabel = exp.beneficiaryTypes[rawType] || rawType.replace('_', ' ');
       const detail = r.fields.gestation?.value.raw || r.fields.age?.value.raw;
       const place = r.fields.place?.value;
-      const parts = [typeLabel, detail, place ? `Village: ${place}` : undefined].filter(Boolean);
-      const fu = r.fields.followUp?.value.text ? `Follow-up: ${r.fields.followUp.value.text}` : undefined;
+      const parts = [typeLabel, detail, place ? `${exp.locationLabel}: ${place}` : undefined].filter(Boolean);
+      const fu = r.fields.followUp?.value.text ? `${exp.followUpLabel}: ${r.fields.followUp.value.text}` : undefined;
       return {
         recordId: r.id,
         name,
@@ -1475,7 +1481,9 @@ export function createApiRouter(
     const deterministicSummaryObj = generateDayCloseSummary(
       latestSessionId || 'today',
       todayRecords,
-      visitsMentioned
+      visitsMentioned,
+      undefined,
+      summaryLang
     );
 
     const payload = {
@@ -1595,6 +1603,96 @@ export function createApiRouter(
     });
   });
 
+  router.post('/records/translate', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const TranslateSchema = z.object({
+      recordIds: z.array(z.string().min(1)).min(1).max(30),
+      targetLang: z.enum(['en', 'hi', 'kn', 'ta', 'te', 'ml'])
+    });
+    const parsed = TranslateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: { code: 'INVALID_INPUT', details: parsed.error.errors } });
+    }
+    const { recordIds, targetLang } = parsed.data;
+    const allRecords = await store.listAllRecords(workerId);
+    const idSet = new Set(recordIds);
+    const targets = allRecords.filter((r) => idSet.has(r.id));
+    if (targets.length === 0) {
+      return res.json({ targetLang, machineTranslated: true, translations: {} });
+    }
+
+    const langNames: Record<string, string> = {
+      en: 'English',
+      hi: 'Hindi (Devanagari script)',
+      kn: 'Kannada',
+      ta: 'Tamil',
+      te: 'Telugu',
+      ml: 'Malayalam'
+    };
+
+    const payload = targets.map((r) => ({
+      id: r.id,
+      name: r.fields.name?.value || '',
+      place: r.fields.place?.value || '',
+      gestation: r.fields.gestation?.value.raw || '',
+      age: r.fields.age?.value.raw || '',
+      symptoms: r.fields.symptoms.map((s) => s.value),
+      vaccinationsGiven: r.fields.vaccinationsGiven.map((v) => v.value),
+      vaccinationsPlanned: r.fields.vaccinationsPlanned.map((v) => v.value),
+      followUp: r.fields.followUp?.value.text || '',
+      segmentTranscript: r.segmentTranscript.slice(0, 320)
+    }));
+
+    try {
+      const completion = await llmService.complete({
+        preferredProvider: 'gemini',
+        jsonMode: true,
+        temperature: 0.1,
+        maxTokens: 1600,
+        messages: [
+          {
+            role: 'system',
+            content: `You are a neutral administrative translator. Translate the values inside each record object from RECORDS_JSON into ${langNames[targetLang] || targetLang}.
+Return valid JSON matching: { "translations": { "<recordId>": { "name": string, "place": string, "gestation": string, "age": string, "symptoms": string[], "vaccinationsGiven": string[], "vaccinationsPlanned": string[], "followUp": string, "segmentTranscript": string } } }.
+RULES:
+- Preserve numbers, dates, vaccine codes, and empty strings accurately.
+- Transliterate or preserve personal names and village names naturally in ${langNames[targetLang]}.
+- NEVER invent symptoms, diagnoses, or clinical recommendations.
+- Never omit any record ID.`
+          },
+          {
+            role: 'user',
+            content: `RECORDS_JSON=${JSON.stringify(payload)}`
+          }
+        ]
+      });
+
+      let cleaned = completion.content.trim();
+      const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fence && fence[1]) cleaned = fence[1].trim();
+      const parsedJson = JSON.parse(cleaned);
+      const translationsMap =
+        parsedJson && typeof parsedJson.translations === 'object' && parsedJson.translations
+          ? parsedJson.translations
+          : {};
+
+      res.json({
+        targetLang,
+        machineTranslated: true,
+        provider: completion.provider,
+        model: completion.model,
+        translations: translationsMap
+      });
+    } catch (err: any) {
+      res.status(503).json({
+        error: {
+          code: 'TRANSLATION_UNAVAILABLE',
+          message: err?.message || 'Gemini translation service unavailable.'
+        }
+      });
+    }
+  });
+
   // ==========================================
   // CSV EXPORT
   // ==========================================
@@ -1603,7 +1701,10 @@ export function createApiRouter(
     const workerId = extractWorkerId(req);
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
     const view = req.query.view === 'all' ? 'all' : 'confirmed';
-    const scopeLabel = view === 'all' ? 'All Records (Includes Drafts)' : 'Officially Confirmed Only';
+    const lang = normalizeExportLanguage(typeof req.query.lang === 'string' ? req.query.lang : 'en');
+    const exp = getExportStrings(lang);
+    const asciiScopeLabel = view === 'all' ? 'All Records (Includes Drafts)' : 'Officially Confirmed Only';
+    const localizedScopeLabel = view === 'all' ? exp.scopeAll : exp.scopeConfirmed;
     let records = await store.listAllRecords(workerId);
 
     if (view !== 'all') {
@@ -1613,34 +1714,32 @@ export function createApiRouter(
       records = records.filter((r) => r.sessionId === sessionId);
     }
 
-    const headers = [
-      'Export Scope', 'Record ID', 'Session ID', 'Status', 'Confirmed At', 'Beneficiary Name', 'Type',
-      'Location', 'Gestation', 'Age', 'Symptoms', 'Danger Signs',
-      'Vaccinations Given', 'Vaccinations Planned', 'Follow Up', 'Evidence Quotes'
-    ];
+    const headers = exp.csvHeaders;
 
     const rows = records.map((r) => {
       const name = r.fields.name?.value || '';
-      const type = r.fields.beneficiaryType?.value || '';
+      const rawType = r.fields.beneficiaryType?.value || '';
+      const type = rawType ? (exp.beneficiaryTypes[rawType] || rawType) : '';
+      const statusText = exp.statuses[r.status] || r.status;
       const place = r.fields.place?.value || '';
       const gest = r.fields.gestation ? `${r.fields.gestation.value.value} ${r.fields.gestation.value.unit}` : '';
       const age = r.fields.age ? `${r.fields.age.value.value} ${r.fields.age.value.unit}` : '';
       const syms = r.fields.symptoms.map((s) => s.value).join('; ');
-      const flags = r.dangerFlags.map((f) => `${f.title} (${f.acknowledged ? 'ANM Informed' : 'Open'})`).join('; ');
+      const flags = r.dangerFlags.map((f) => `${f.title} (${f.acknowledged ? exp.anmInformed : exp.openFlag})`).join('; ');
       const vaxGiven = r.fields.vaccinationsGiven.map((v) => v.value).join('; ');
       const vaxPlanned = r.fields.vaccinationsPlanned.map((v) => v.value).join('; ');
       const fu = r.fields.followUp ? `${r.fields.followUp.value.text}` : '';
 
       const quotes: string[] = [];
-      if (r.fields.name?.quote) quotes.push(`Name: "${r.fields.name.quote}"`);
-      if (r.fields.gestation?.quote) quotes.push(`Gestation: "${r.fields.gestation.quote}"`);
-      if (r.fields.age?.quote) quotes.push(`Age: "${r.fields.age.quote}"`);
-      for (const s of r.fields.symptoms) quotes.push(`Symptom: "${s.quote}"`);
-      for (const f of r.dangerFlags) quotes.push(`Danger: "${f.quote}"`);
+      if (r.fields.name?.quote) quotes.push(`${exp.csvHeaders[5]}: "${r.fields.name.quote}"`);
+      if (r.fields.gestation?.quote) quotes.push(`${exp.csvHeaders[8]}: "${r.fields.gestation.quote}"`);
+      if (r.fields.age?.quote) quotes.push(`${exp.csvHeaders[9]}: "${r.fields.age.quote}"`);
+      for (const s of r.fields.symptoms) quotes.push(`${exp.symptomsLabel}: "${s.quote}"`);
+      for (const f of r.dangerFlags) quotes.push(`${exp.observationsLabel}: "${f.quote}"`);
 
       const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
       return [
-        escapeCsv(scopeLabel), escapeCsv(r.id), escapeCsv(r.sessionId), escapeCsv(r.status), escapeCsv(r.confirmedAt || ''),
+        escapeCsv(localizedScopeLabel), escapeCsv(r.id), escapeCsv(r.sessionId), escapeCsv(statusText), escapeCsv(r.confirmedAt || ''),
         escapeCsv(name), escapeCsv(type), escapeCsv(place), escapeCsv(gest), escapeCsv(age),
         escapeCsv(syms), escapeCsv(flags), escapeCsv(vaxGiven), escapeCsv(vaxPlanned),
         escapeCsv(fu), escapeCsv(quotes.join(' | '))
@@ -1648,16 +1747,18 @@ export function createApiRouter(
     });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('X-Bolbahi-View-Label', scopeLabel);
-    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register.csv"`);
-    res.send('\uFEFF' + [headers.join(','), ...rows].join('\n'));
+    res.setHeader('X-Bolbahi-View-Label', asciiScopeLabel);
+    res.setHeader('X-Bolbahi-Export-Lang', lang);
+    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register_${lang}.csv"`);
+    res.send('\uFEFF' + [headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(','), ...rows].join('\n'));
   });
 
   router.get('/export.pdf', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
     const view: 'all' | 'confirmed' = req.query.view === 'all' ? 'all' : 'confirmed';
-    const scopeLabel = view === 'all' ? 'All Records (Includes Drafts)' : 'Officially Confirmed Only';
+    const lang = normalizeExportLanguage(typeof req.query.lang === 'string' ? req.query.lang : 'en');
+    const asciiScopeLabel = view === 'all' ? 'All Records (Includes Drafts)' : 'Officially Confirmed Only';
     let records = await store.listAllRecords(workerId);
     if (view !== 'all') {
       records = records.filter((r) => r.status === 'confirmed');
@@ -1668,17 +1769,21 @@ export function createApiRouter(
     const pdfBuf = await renderRegisterPdf({
       records,
       view,
-      generatedAtIso: toIstDateString()
+      generatedAtIso: toIstDateString(),
+      lang
     });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('X-Bolbahi-View-Label', scopeLabel);
-    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register.pdf"`);
+    res.setHeader('X-Bolbahi-View-Label', asciiScopeLabel);
+    res.setHeader('X-Bolbahi-Export-Lang', lang);
+    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_${view}_register_${lang}.pdf"`);
     res.send(pdfBuf);
   });
 
   router.get('/aaj-ka-hisaab.pdf', async (req: Request, res: Response) => {
     const workerId = extractWorkerId(req);
     const hideNames = req.query.hideNames === 'true' || req.query.hideNames === '1';
+    const lang = normalizeExportLanguage(typeof req.query.lang === 'string' ? req.query.lang : 'en');
+    const exp = getExportStrings(lang);
     const targetDate = typeof req.query.date === 'string' && req.query.date.trim()
       ? req.query.date.trim()
       : toIstDateString();
@@ -1697,12 +1802,13 @@ export function createApiRouter(
     const followUps = allFollowUps.filter((f) => f.status !== 'completed');
 
     const beneficiarySummaries = todayRecords.map((r, idx) => {
-      const name = r.fields.name?.value || `Unnamed Entry ${idx + 1}`;
-      const typeLabel = r.fields.beneficiaryType?.value?.replace('_', ' ') || 'visit';
+      const name = r.fields.name?.value || `${exp.unnamedEntry} ${idx + 1}`;
+      const rawType = r.fields.beneficiaryType?.value || 'unspecified';
+      const typeLabel = exp.beneficiaryTypes[rawType] || rawType.replace('_', ' ');
       const detail = r.fields.gestation?.value.raw || r.fields.age?.value.raw;
       const place = r.fields.place?.value;
-      const parts = [typeLabel, detail, place ? `Village: ${place}` : undefined].filter(Boolean);
-      const fu = r.fields.followUp?.value.text ? `Follow-up: ${r.fields.followUp.value.text}` : undefined;
+      const parts = [typeLabel, detail, place ? `${exp.locationLabel}: ${place}` : undefined].filter(Boolean);
+      const fu = r.fields.followUp?.value.text ? `${exp.followUpLabel}: ${r.fields.followUp.value.text}` : undefined;
       return {
         name,
         status: r.status,
@@ -1710,9 +1816,9 @@ export function createApiRouter(
       };
     });
 
-    const deterministicSummaryObj = generateDayCloseSummary(todaySessions[0]?.id || 'today', todayRecords, visitsMentioned);
+    const deterministicSummaryObj = generateDayCloseSummary(todaySessions[0]?.id || 'today', todayRecords, visitsMentioned, undefined, lang);
     const summaryText = hideNames
-      ? `Aaj Ka Hisaab (${targetDate}): ${visitsMentioned} visits mentioned, ${todayRecords.length} saved (${confirmedCount} confirmed, ${awaitingReviewCount} awaiting review, ${incompleteCount} incomplete drafts), ${followUps.length} pending follow-ups. Beneficiary names hidden per privacy toggle.`
+      ? `${exp.hisaabTitlePrefix} (${targetDate}): ${exp.visitsMentionedLabel} ${visitsMentioned}, ${exp.savedEntriesLabel} ${todayRecords.length} (${exp.confirmedLabel}: ${confirmedCount}, ${exp.awaitingReviewLabel}: ${awaitingReviewCount}, ${exp.incompleteDraftsLabel}: ${incompleteCount}), ${exp.pendingFollowUpsLabel}: ${followUps.length}. ${exp.privacyToggleSummarySuffix}`
       : deterministicSummaryObj.spokenSummaryText;
 
     const pdfBuf = await renderHisaabPdf({
@@ -1725,10 +1831,12 @@ export function createApiRouter(
       awaitingReviewCount,
       pendingFollowUpsCount: followUps.length,
       beneficiarySummaries,
-      hideNames
+      hideNames,
+      lang
     });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_aaj_ka_hisaab_${targetDate}.pdf"`);
+    res.setHeader('X-Bolbahi-Export-Lang', lang);
+    res.setHeader('Content-Disposition', `attachment; filename="bolbahi_aaj_ka_hisaab_${targetDate}_${lang}.pdf"`);
     res.send(pdfBuf);
   });
 

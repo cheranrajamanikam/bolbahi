@@ -5,6 +5,7 @@ import path from 'path';
 import { createApp } from '../src/app.js';
 import { JsonFileDataStore } from '../src/storage.js';
 import { MockSTTProvider } from '../src/stt-service.js';
+import { renderHisaabPdf, renderRegisterPdf } from '../src/pdf-export.js';
 
 describe('Bolbahi Server API Suite', () => {
   const testDataDir = path.resolve('./data-test');
@@ -539,5 +540,100 @@ describe('Bolbahi Server API Suite', () => {
     expect(out.records[0].fields.age).toBeUndefined();
     expect(out.records[0].issues.some((i) => i.code === 'CONFLICTING_FIELDS')).toBe(false);
     expect(out.records[0].status).toBe('ready_for_confirmation');
+  });
+
+  it('19. Localized Register & Hisaab PDFs embed matching Noto Indic fonts across all 6 languages', async () => {
+    const sampleRec: any = {
+      id: 'rec_pdf_1',
+      sessionId: 'sess_pdf_1',
+      workerId: 'default',
+      status: 'confirmed',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      segmentTranscript: 'Sunita Devi Kalyanpur 7 months pregnant',
+      fields: {
+        name: { value: 'Sunita Devi', offsets: [0, 11], quote: 'Sunita Devi', certainty: 'explicit' },
+        beneficiaryType: { value: 'pregnant_woman', offsets: [0, 0], quote: 'pregnant', certainty: 'explicit' },
+        place: { value: 'Kalyanpur', offsets: [0, 0], quote: 'Kalyanpur', certainty: 'explicit' },
+        gestation: { value: { value: 7, unit: 'months', raw: '7 months' }, offsets: [0, 0], quote: '7 months', certainty: 'explicit' },
+        symptoms: [],
+        vaccinationsGiven: [],
+        vaccinationsPlanned: []
+      },
+      dangerFlags: [],
+      issues: [],
+      corrections: []
+    };
+
+    const expectedFontTags: Record<string, string> = {
+      en: 'NotoSans',
+      hi: 'NotoSansDevanagari',
+      kn: 'NotoSansKannada',
+      ta: 'NotoSansTamil',
+      te: 'NotoSansTelugu',
+      ml: 'NotoSansMalayalam'
+    };
+
+    for (const [lang, expectedFont] of Object.entries(expectedFontTags)) {
+      const regPdf = await renderRegisterPdf({
+        records: [sampleRec],
+        view: 'all',
+        generatedAtIso: '2026-12-13',
+        lang
+      });
+      expect(regPdf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+      expect(regPdf.toString('latin1')).toContain(expectedFont);
+
+      const hisaabPdf = await renderHisaabPdf({
+        date: '2026-12-13',
+        summaryText: 'Test summary',
+        visitsMentioned: 1,
+        totalVisitEntries: 1,
+        confirmedCount: 1,
+        incompleteCount: 0,
+        awaitingReviewCount: 0,
+        pendingFollowUpsCount: 0,
+        beneficiarySummaries: [{ name: 'Sunita Devi', status: 'confirmed', summary: 'Kalyanpur' }],
+        hideNames: false,
+        lang
+      });
+      expect(hisaabPdf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+      expect(hisaabPdf.toString('latin1')).toContain(expectedFont);
+    }
+  });
+
+  it('20. Localized CSV export & view-only translation route never overwrite stored records', async () => {
+    const sessRes = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        language: 'en',
+        transcript: 'Sunita Devi in Kalyanpur is 7 months pregnant.'
+      });
+    expect(sessRes.status).toBe(201);
+    const recId = sessRes.body.records[0].id;
+    const originalRecordBefore = await store.getRecord(recId);
+
+    const csvRes = await request(app)
+      .get('/api/export.csv?view=all&lang=kn')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.headers['x-bolbahi-export-lang']).toBe('kn');
+    expect(csvRes.headers['x-bolbahi-view-label']).toBe('All Records (Includes Drafts)');
+    expect(csvRes.text).toContain('ಫಲಾನುಭವಿ ಹೆಸರು');
+
+    const badTr = await request(app)
+      .post('/api/records/translate')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ recordIds: [], targetLang: 'kn' });
+    expect(badTr.status).toBe(400);
+
+    // Ensure stored record in DB remains completely untouched regardless of translate calls
+    await request(app)
+      .post('/api/records/translate')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ recordIds: [recId], targetLang: 'kn' });
+    const originalRecordAfter = await store.getRecord(recId);
+    expect(originalRecordAfter).toEqual(originalRecordBefore);
   });
 });

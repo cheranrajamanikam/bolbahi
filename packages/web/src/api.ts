@@ -573,7 +573,7 @@ export async function snoozeFollowUp(id: string, snoozeDays = 1): Promise<{ foll
   return safeJson(res);
 }
 
-export async function getAajKaHisaab(date?: string): Promise<{
+export async function getAajKaHisaab(date?: string, lang: string = 'en'): Promise<{
   date: string;
   visitsMentioned?: number;
   latestSessionId?: string;
@@ -598,15 +598,17 @@ export async function getAajKaHisaab(date?: string): Promise<{
   deterministicDailySummary?: string;
   records: BeneficiaryRecord[];
 }> {
-  const q = date ? `?date=${encodeURIComponent(date)}` : '';
-  const res = await apiFetch(`/aaj-ka-hisaab${q}`);
+  const q = new URLSearchParams({ lang });
+  if (date) q.set('date', date);
+  const res = await apiFetch(`/aaj-ka-hisaab?${q.toString()}`);
   return safeJson(res);
 }
 
-export function getExportCsvUrl(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed'): string {
+export function getExportCsvUrl(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed', lang: string = 'en'): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
   const url = new URL(`${origin}/api/export.csv`);
   url.searchParams.set('view', view);
+  url.searchParams.set('lang', lang);
   if (sessionId) url.searchParams.set('sessionId', sessionId);
   return url.toString();
 }
@@ -653,8 +655,38 @@ export async function getSupervisorOverview(): Promise<
   return { ok: true, data: await safeJson<SupervisorOverview>(res) };
 }
 
-export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed'): Promise<void> {
-  const q = new URLSearchParams({ view });
+export interface TranslatedRecordFields {
+  name?: string;
+  place?: string;
+  gestation?: string;
+  age?: string;
+  symptoms?: string[];
+  vaccinationsGiven?: string[];
+  vaccinationsPlanned?: string[];
+  followUp?: string;
+  segmentTranscript?: string;
+}
+
+export async function translateRecordsApi(
+  recordIds: string[],
+  targetLang: string
+): Promise<{
+  targetLang: string;
+  machineTranslated: boolean;
+  provider?: string;
+  model?: string;
+  translations: Record<string, TranslatedRecordFields>;
+}> {
+  const res = await apiFetch('/records/translate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recordIds, targetLang })
+  });
+  return safeJson(res);
+}
+
+export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 'all' = 'confirmed', lang: string = 'en'): Promise<void> {
+  const q = new URLSearchParams({ view, lang });
   if (sessionId) q.set('sessionId', sessionId);
   const res = await apiFetch(`/export.csv?${q.toString()}`);
   if (!res.ok) {
@@ -665,17 +697,18 @@ export async function downloadExportCsv(sessionId?: string, view: 'confirmed' | 
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `bolbahi_${view}_register.csv`;
+  a.download = `bolbahi_${view}_register_${lang}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(objectUrl);
 }
 
-export async function downloadExportPdf(sessionId?: string, view: 'all' | 'confirmed' = 'confirmed'): Promise<void> {
+export async function downloadExportPdf(sessionId?: string, view: 'all' | 'confirmed' = 'confirmed', lang: string = 'en'): Promise<void> {
   const q = new URLSearchParams();
   if (sessionId) q.set('sessionId', sessionId);
   q.set('view', view);
+  q.set('lang', lang);
   const res = await apiFetch(`/export.pdf?${q.toString()}`);
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -685,17 +718,18 @@ export async function downloadExportPdf(sessionId?: string, view: 'all' | 'confi
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `bolbahi_${view}_register.pdf`;
+  a.download = `bolbahi_${view}_register_${lang}.pdf`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(objectUrl);
 }
 
-export async function downloadAajKaHisaabPdf(hideNames: boolean, date?: string): Promise<void> {
+export async function downloadAajKaHisaabPdf(hideNames: boolean, date?: string, lang: string = 'en'): Promise<void> {
   const q = new URLSearchParams();
   if (hideNames) q.set('hideNames', 'true');
   if (date) q.set('date', date);
+  q.set('lang', lang);
   const res = await apiFetch(`/aaj-ka-hisaab.pdf?${q.toString()}`);
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -705,7 +739,7 @@ export async function downloadAajKaHisaabPdf(hideNames: boolean, date?: string):
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `bolbahi_aaj_ka_hisaab${date ? `_${date}` : ''}.pdf`;
+  a.download = `bolbahi_aaj_ka_hisaab${date ? `_${date}` : ''}_${lang}.pdf`;
   document.body.appendChild(a);
   a.click();
   a.remove();

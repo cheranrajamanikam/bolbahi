@@ -1,5 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Language, translations } from '../i18n';
+import {
+  formatLocalizedNumber,
+  getLocalizedBeneficiaryTypeLabel,
+  getLocalizedStatusLabel,
+  getTranslation,
+  Language
+} from '../i18n';
 import { OdometerNumber } from '../components/OdometerNumber';
 import { VoiceOrb, VoiceOrbState } from '../components/VoiceOrb';
 import {
@@ -75,19 +81,6 @@ type PipelineStage =
   | 'ready'
   | 'error';
 
-const STAGE_LABELS: Record<PipelineStage, string> = {
-  idle: 'Ready to listen',
-  greeting: 'Speaking greeting...',
-  listening: 'Listening to your fieldwork...',
-  transcribed: 'Transcription complete',
-  understanding: 'Understanding your conversation...',
-  preparing: 'Preparing records...',
-  saving: 'Saving drafts to PostgreSQL...',
-  checking: 'Checking missing details...',
-  ready: 'Ready for review — opening Review...',
-  error: 'Processing failed — transcript preserved'
-};
-
 const LANG_OPTIONS: { code: SupportedLanguage; label: string; bcp47: string }[] = [
   { code: 'hi', label: 'हिन्दी (Hindi)', bcp47: 'hi-IN' },
   { code: 'hinglish', label: 'Hinglish (Code-mix)', bcp47: 'hi-IN' },
@@ -98,8 +91,39 @@ const LANG_OPTIONS: { code: SupportedLanguage; label: string; bcp47: string }[] 
   { code: 'en', label: 'English (India)', bcp47: 'en-IN' }
 ];
 
+function buildSpokenIntegrityCountText(lang: SupportedLanguage, mentioned: number, saved: number, needsDetail: number): string {
+  switch (lang) {
+    case 'hi':
+      return `मैंने ${mentioned} भेंट सुनी और ${saved} सहेजी${needsDetail > 0 ? `; ${needsDetail} में विवरण बाकी है` : ''}।`;
+    case 'hinglish':
+      return `Maine ${mentioned} visits sune aur ${saved} save kiye${needsDetail > 0 ? `; ${needsDetail} mein jaankari baaki hai` : ''}.`;
+    case 'kn':
+      return `ನಾನು ${mentioned} ಭೇಟಿಗಳನ್ನು ಕೇಳಿದೆ ಮತ್ತು ${saved} ಉಳಿಸಿದೆ${needsDetail > 0 ? `; ${needsDetail} ವಿವರ ಬಾಕಿ ಇದೆ` : ''}.`;
+    case 'ta':
+      return `நான் ${mentioned} வருகைகளைக் கேட்டு ${saved} சேமித்தேன்${needsDetail > 0 ? `; ${needsDetail} விவரம் தேவை` : ''}.`;
+    case 'te':
+      return `నేను ${mentioned} సందర్శనలు విని ${saved} సేవ్ చేశాను${needsDetail > 0 ? `; ${needsDetail} వివరాలు కావాలి` : ''}.`;
+    case 'ml':
+      return `ഞാൻ ${mentioned} സന്ദർശനങ്ങൾ കേട്ടു, ${saved} സേവ് ചെയ്തു${needsDetail > 0 ? `; ${needsDetail} എണ്ണത്തിൽ വിവരം ബാക്കിയുണ്ട്` : ''}.`;
+    default:
+      return `I heard ${mentioned} ${mentioned === 1 ? 'visit' : 'visits'} and saved ${saved}${needsDetail > 0 ? `; ${needsDetail} ${needsDetail === 1 ? 'needs' : 'need'} a detail` : ''}.`;
+  }
+}
+
 export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange, onSessionReady, onRecordsLiveUpdate }) => {
-  const t = translations[lang] || translations.hi;
+  const t = getTranslation(lang);
+  const stageLabels: Record<PipelineStage, string> = {
+    idle: t.stageIdle,
+    greeting: t.stageGreeting,
+    listening: t.stageListening,
+    transcribed: t.stageTranscribed,
+    understanding: t.stageUnderstanding,
+    preparing: t.stagePreparing,
+    saving: t.stageSaving,
+    checking: t.stageChecking,
+    ready: t.stageReady,
+    error: t.stageError
+  };
 
   const [consentGiven, setConsentGiven] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguage>(lang as SupportedLanguage);
@@ -110,7 +134,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const [audioLevel, setAudioLevel] = useState(0);
   const [transcript, setTranscript] = useState('');
   const [failedTranscript, setFailedTranscript] = useState<string | null>(null);
-  const [sttBadge, setSttBadge] = useState<string>('Ready');
+  const [sttBadge, setSttBadge] = useState<string>(t.statusReady);
   const [extractorBadge, setExtractorBadge] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -175,6 +199,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
 
   useEffect(() => {
     setSelectedLanguage(lang as SupportedLanguage);
+    setSttBadge(getTranslation(lang).statusReady);
   }, [lang]);
 
   useEffect(() => {
@@ -404,7 +429,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       }, 1000);
     } catch (err: any) {
       setStage('error');
-      setErrorMsg('Microphone permission denied or unavailable: ' + err.message + '. You can type your visit below.');
+      setErrorMsg(`${t.micUnavailablePrefix} ${err.message}`);
     }
   };
 
@@ -497,7 +522,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       setErrorMsg(
         sttErrMsg
           ? `Voice transcription unavailable (${sttErrMsg}). You can type your visit below.`
-          : 'No speech was detected. Please try speaking again or type your visit below.'
+          : t.noSpeechDetected
       );
     }
   };
@@ -710,14 +735,23 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const isBusy = stage === 'understanding' || stage === 'preparing' || stage === 'saving';
 
   const STEPPER_STATES: { key: ConversationState[]; label: string }[] = [
-    { key: ['LISTENING', 'GREETING'], label: 'Listening' },
-    { key: ['TRANSCRIBING'], label: 'Transcribing' },
-    { key: ['ANALYZING'], label: 'Understanding' },
-    { key: ['GENERATING_FOLLOWUP'], label: 'Preparing' },
-    { key: ['SAVING'], label: 'Saving' },
-    { key: ['SPEAKING'], label: 'Speaking' },
-    { key: ['CONFIRMING', 'COMPLETED', 'IDLE'], label: 'Ready' },
+    { key: ['LISTENING', 'GREETING'], label: t.stepListening },
+    { key: ['TRANSCRIBING'], label: t.stepTranscribing },
+    { key: ['ANALYZING'], label: t.stepUnderstanding },
+    { key: ['GENERATING_FOLLOWUP'], label: t.stepPreparing },
+    { key: ['SAVING'], label: t.stepSaving },
+    { key: ['SPEAKING'], label: t.stepSpeaking },
+    { key: ['CONFIRMING', 'COMPLETED', 'IDLE'], label: t.stepReady },
   ];
+
+  const mascotLabels: Record<VoiceOrbState, string> = {
+    idle: t.mascotReady,
+    listening: t.mascotListening,
+    processing: t.mascotThinking,
+    speaking: t.mascotSpeaking,
+    saved: t.mascotSaved,
+    error: t.mascotError
+  };
 
   return (
     <div className="page-container" style={{ maxWidth: 1100, margin: '0 auto' }}>
@@ -729,13 +763,13 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
             background: 'rgba(226,87,63,0.12)', color: '#E2573F',
             borderRadius: 20, padding: '4px 12px', fontSize: '0.74rem', fontWeight: 700, marginBottom: 8
           }}>
-            <Sparkles size={12} /> {STAGE_LABELS[stage]} · {conversationState}
+            <Sparkles size={12} /> {stageLabels[stage]} · {conversationState}
           </span>
           <h2 style={{ fontSize: '1.7rem', fontWeight: 800, margin: 0 }}>
             {t.recordTitle}
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginTop: 4, marginBottom: 0 }}>
-            Press the mic — BolBahi greets you, listens, structures records automatically, and opens Review.
+            {t.speakHeroDesc}
           </p>
         </div>
 
@@ -752,16 +786,16 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
               color: handsFreeLoop ? '#E2573F' : undefined,
               fontWeight: 700
             }}
-            title="Automatically resume listening after assistant speaks"
+            title={t.handsFreeLabel}
           >
             <Mic size={15} />
-            <span>Hands-free: {handsFreeLoop ? 'ON' : 'OFF'}</span>
+            <span>{t.handsFreeLabel}: {handsFreeLoop ? t.onLabel : t.offLabel}</span>
           </button>
 
           <select
             value={selectedLanguage}
             onChange={(e) => setSelectedLanguage(e.target.value as SupportedLanguage)}
-            aria-label="Debrief language"
+            aria-label={t.languageSelect}
             style={{ width: 'auto', minWidth: 170, padding: '8px 12px' }}
           >
             {LANG_OPTIONS.map((o) => (
@@ -778,13 +812,13 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
             style={{ minHeight: 40, padding: '8px 12px' }}
           >
             {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            <span>{isMuted ? 'Muted' : 'Voice On'}</span>
+            <span>{isMuted ? t.mutedLabel : t.voiceOnLabel}</span>
           </button>
 
           <select
             value={speechRate}
             onChange={(e) => setSpeechRate(Number(e.target.value))}
-            aria-label="Speaking speed"
+            aria-label={t.speakingSpeedLabel}
             style={{ width: 'auto', padding: '8px 10px' }}
           >
             <option value={0.75}>0.75x</option>
@@ -825,7 +859,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
           </div>
           {failedTranscript && (
             <button onClick={() => processTranscriptAutomatically(failedTranscript, true)} className="btn-primary" style={{ minHeight: 36, flexShrink: 0 }}>
-              <RefreshCw size={14} /> Retry
+              <RefreshCw size={14} /> {t.retryBtn}
             </button>
           )}
         </div>
@@ -850,10 +884,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 className={`badge ${!isOnline || offlineDrafts.length > 0 ? 'badge-warning' : 'badge-success'}`}
               >
                 {!isOnline
-                  ? `Offline Draft Mode (${offlineDrafts.length} pending)`
+                  ? `${t.offlineDraftMode} (${formatLocalizedNumber(offlineDrafts.length, lang)})`
                   : offlineDrafts.length > 0
-                    ? `Pending Sync (${offlineDrafts.length})`
-                    : 'Synced (Online)'}
+                    ? `${t.pendingSync} (${formatLocalizedNumber(offlineDrafts.length, lang)})`
+                    : t.syncedOnline}
               </span>
               <span className="badge badge-neutral" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{sttBadge}</span>
               <button
@@ -863,9 +897,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 onClick={() => setSoundCuesOn(setSoundCuesEnabled(!soundCuesOn))}
                 className="badge badge-neutral"
                 style={{ cursor: 'pointer', border: '1px solid var(--border-subtle)' }}
-                title="Toggle listening & saved sound cues"
+                title={t.soundCuesHeading}
               >
-                {soundCuesOn ? 'Cues: On' : 'Cues: Muted'}
+                {soundCuesOn ? t.cuesOn : t.cuesMuted}
               </button>
               {ttsNotice && <span className="badge badge-info" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{ttsNotice}</span>}
               {extractorBadge && (
@@ -893,13 +927,13 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 }}
               >
                 <div style={{ fontSize: '0.72rem', opacity: 0.8, marginBottom: 4, fontWeight: 700 }}>
-                  {m.role === 'user' ? 'You (Worker)' : 'BolBahi Assistant'}
+                  {m.role === 'user' ? t.speakerUser : t.speakerAssistant}
                 </div>
                 <p style={{ margin: 0, fontSize: '0.94rem', lineHeight: 1.5 }}>{m.text}</p>
 
                 {m.readbackText && (
                   <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, backgroundColor: 'var(--glass-bg)', border: '1px solid var(--glass-border)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    <strong>Read-back:</strong> {m.readbackText}
+                    <strong>{t.readBackPrefix}</strong> {m.readbackText}
                   </div>
                 )}
 
@@ -918,10 +952,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     }}
                   >
                     <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      Due Follow-Up Visits ({m.dueList.length})
+                      {t.dueFollowUpVisitsHeading} ({formatLocalizedNumber(m.dueList.length, lang)})
                     </div>
                     {m.dueList.length === 0 ? (
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>No follow-up visits due right now.</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{t.noDueVisitsNow}</div>
                     ) : (
                       m.dueList.map((d) => (
                         <div key={d.followUpId} style={{ fontSize: '0.82rem', paddingBottom: 4, borderBottom: '1px solid var(--border-subtle)' }}>
@@ -947,14 +981,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     }}
                   >
                     <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      Saved Visits Found ({m.searchResults.length})
+                      {t.savedVisitsFoundHeading} ({formatLocalizedNumber(m.searchResults.length, lang)})
                     </div>
                     {m.searchResults.length === 0 ? (
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>No matching visits found.</div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{t.noMatchingVisits}</div>
                     ) : (
                       m.searchResults.map((sr) => (
                         <div key={sr.recordId} style={{ fontSize: '0.82rem', paddingBottom: 4, borderBottom: '1px solid var(--border-subtle)' }}>
-                          <strong>{sr.name}</strong> <span className="badge badge-neutral" style={{ fontSize: '0.68rem' }}>{sr.status}</span> — {sr.summary}
+                          <strong>{sr.name}</strong> <span className="badge badge-neutral" style={{ fontSize: '0.68rem' }}>{getLocalizedStatusLabel(sr.status, lang)}</span> — {sr.summary}
                         </div>
                       ))
                     )}
@@ -979,7 +1013,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
             {isBusy && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#E2573F', fontSize: '0.9rem', fontWeight: 700 }}>
                 <Loader2 size={16} className="spin" />
-                <span>{STAGE_LABELS[stage]}</span>
+                <span>{stageLabels[stage]}</span>
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -1002,7 +1036,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                           : isBusy || stage === 'checking' || stage === 'greeting'
                             ? 'processing'
                             : 'idle';
-                return <VoiceOrb state={orbState} audioLevel={audioLevel} />;
+                return <VoiceOrb state={orbState} audioLevel={audioLevel} statusLabels={mascotLabels} />;
               })()}
               {!isRecording ? (
                 <button
@@ -1021,12 +1055,12 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   }}
                 >
                   <Mic size={26} />
-                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Speak</span>
+                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t.speakBtnShort}</span>
                 </button>
               ) : (
                 <button
                   onClick={stopRecordingAndSend}
-                  aria-label="Stop and process"
+                  aria-label={lang === 'en' ? 'Stop and process' : t.finishProcessBtn}
                   className="recording-pulse"
                   style={{
                     width: 82, height: 82, borderRadius: '50%',
@@ -1038,7 +1072,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   }}
                 >
                   <Square size={22} />
-                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>Done</span>
+                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>{t.doneBtnShort}</span>
                 </button>
               )}
 
@@ -1047,7 +1081,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <span style={{ fontWeight: 800, color: '#dc2626', fontSize: '1rem' }}>
-                        {isPaused ? 'Paused' : 'Listening'} · {formatTime(recordDuration)}
+                        {isPaused ? t.pausedLabel : t.listeningLabel} · {formatTime(recordDuration)}
                       </span>
                       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 22 }}>
                         {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -1058,30 +1092,30 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={togglePause} className="btn-secondary" style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}>
                         {isPaused ? <Play size={14} /> : <Pause size={14} />}
-                        <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                        <span>{isPaused ? t.resumeBtn : t.pauseBtn}</span>
                       </button>
                       <button onClick={stopRecordingAndSend} className="btn-primary" style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem', backgroundColor: '#dc2626', borderColor: '#dc2626' }}>
-                        <Square size={14} /> Finish &amp; Process
+                        <Square size={14} /> {t.finishProcessBtn}
                       </button>
                       <button onClick={cancelRecording} className="btn-ghost" style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.8rem' }}>
-                        Cancel
+                        {t.cancel}
                       </button>
                     </div>
                   </div>
                 ) : isSpeaking ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span className="badge badge-info">Speaking response...</span>
+                    <span className="badge badge-info">{t.speakingResponse}</span>
                     <button onClick={stopAudioPlayback} className="btn-secondary" style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.78rem' }}>
-                      Stop Audio
+                      {t.stopAudioBtn}
                     </button>
                   </div>
                 ) : (
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 4 }}>
-                      Tap the microphone to start your visit debrief
+                      {t.speakTapMicTitle}
                     </div>
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      Supports Hindi, Kannada, Tamil, Telugu, Malayalam &amp; English · Or type below
+                      {t.speakSupportsSubtitle}
                     </div>
                   </div>
                 )}
@@ -1096,14 +1130,14 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   className="btn-secondary"
                   style={{ minHeight: 38, padding: '6px 12px', fontSize: '0.82rem' }}
                 >
-                  <RotateCcw size={14} /> Replay
+                  <RotateCcw size={14} /> {t.replayBtn}
                 </button>
               )}
             </div>
 
             {transcript && (
               <div style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--glass-bg)', fontSize: '0.9rem', border: '1px solid var(--glass-border)' }}>
-                <strong>Live transcript:</strong> {transcript}
+                <strong>{t.liveTranscriptLabel}</strong> {transcript}
               </div>
             )}
 
@@ -1118,7 +1152,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     processTranscriptAutomatically(typedText, true);
                   }
                 }}
-                placeholder="Or type what happened in your visit..."
+                placeholder={t.typeVisitPlaceholder}
                 style={{ flex: 1 }}
               />
               <button
@@ -1129,7 +1163,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 disabled={isBusy || !typedText.trim()}
                 className="btn-primary"
                 style={{ background: 'var(--terracotta-gradient)', border: 'none', minWidth: 48 }}
-                aria-label="Send and process"
+                aria-label={lang === 'en' ? 'Send and process' : t.processTranscript}
               >
                 <Send size={16} />
               </button>
@@ -1140,7 +1174,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 <Sparkles size={14} /> {t.demoButton}
               </button>
               <button onClick={() => setShowFullDebrief((s) => !s)} className="btn-ghost" style={{ fontSize: '0.82rem' }}>
-                <Keyboard size={14} /> {showFullDebrief ? 'Hide Batch Transcript' : 'Paste Full Transcript'}
+                <Keyboard size={14} /> {showFullDebrief ? t.hideBatchTranscript : t.pasteFullTranscript}
               </button>
             </div>
 
@@ -1165,7 +1199,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
           {offlineDrafts.length > 0 && (
             <div className="glass-panel" data-testid="offline-queue-panel" style={{ padding: 16, borderColor: 'var(--color-warning-border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <strong style={{ fontSize: '0.9rem' }}>Offline Draft Queue ({offlineDrafts.length})</strong>
+                <strong style={{ fontSize: '0.9rem' }}>{t.offlineQueueTitle} ({formatLocalizedNumber(offlineDrafts.length, lang)})</strong>
                 <button
                   onClick={async () => {
                     setErrorMsg(null);
@@ -1176,7 +1210,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     setSyncingOffline(false);
                     if (res.failedCount > 0) {
                       const firstErr = remaining.find((d) => d.errorMessage)?.errorMessage || 'Sync failed.';
-                      setErrorMsg(`Sync failed for ${res.failedCount} draft(s): ${firstErr}`);
+                      setErrorMsg(`${res.failedCount}: ${firstErr}`);
                     }
                     if (res.lastSessionResult) onSessionReady(res.lastSessionResult);
                   }}
@@ -1184,11 +1218,11 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   className="btn-primary"
                   style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.76rem' }}
                 >
-                  {syncingOffline ? 'Syncing...' : 'Sync Now'}
+                  {syncingOffline ? t.syncingBtn : t.syncNowBtn}
                 </button>
               </div>
               <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>
-                Transcripts saved locally only — AI extraction runs when synced online.
+                {t.offlineQueueNote}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {offlineDrafts.map((d) => (
@@ -1202,7 +1236,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                         className="btn-ghost"
                         style={{ padding: '2px 6px', fontSize: '0.72rem' }}
                       >
-                        Remove
+                        {t.removeBtn}
                       </button>
                     </div>
                     <div style={{ marginTop: 4 }}>{d.transcript.slice(0, 90)}{d.transcript.length > 90 ? '…' : ''}</div>
@@ -1212,16 +1246,16 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
               </div>
             </div>
           )}
-          {/* Integrity Counter Strip (Feature 2: Mentioned / Saved / Needs detail from DB/extraction) */}
+          {/* Integrity Counter Strip */}
           <div className="glass-panel" data-testid="speak-integrity-counter" style={{ padding: '14px 16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontSize: '0.74rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-muted)' }}>
-                Fieldwork Integrity
+                {t.integrityHeading}
               </span>
               {liveReconciliation && (
                 <button
                   type="button"
-                  aria-label="Speak integrity count"
+                  aria-label={t.speakCountBtn}
                   className="btn-ghost"
                   style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.75rem' }}
                   onClick={() => {
@@ -1229,10 +1263,10 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                     const m = liveReconciliation.visitsMentioned ?? liveReconciliation.recordsFound;
                     const s = liveReconciliation.recordsFound;
                     const n = liveReconciliation.recordsIncomplete;
-                    speakText(`I heard ${m} ${m === 1 ? 'visit' : 'visits'} and saved ${s}${n > 0 ? `; ${n} ${n === 1 ? 'needs' : 'need'} a detail` : ''}.`);
+                    speakText(buildSpokenIntegrityCountText(selectedLanguage, m, s, n));
                   }}
                 >
-                  <Volume2 size={13} /> Speak Count
+                  <Volume2 size={13} /> {t.speakCountBtn}
                 </button>
               )}
             </div>
@@ -1241,24 +1275,24 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>
                   <OdometerNumber value={liveReconciliation ? (liveReconciliation.visitsMentioned ?? liveReconciliation.recordsFound) : liveRecords.length} />
                 </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Mentioned</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.integrityMentioned}</div>
               </div>
               <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#16a34a' }}>
                   <OdometerNumber value={liveReconciliation ? liveReconciliation.recordsFound : liveRecords.length} />
                 </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Saved</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.integritySaved}</div>
               </div>
               <div style={{ padding: '8px 6px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: (liveReconciliation?.recordsIncomplete || 0) > 0 ? '#d97706' : 'var(--text-primary)' }}>
                   <OdometerNumber value={liveReconciliation ? liveReconciliation.recordsIncomplete : liveRecords.filter((r) => r.status !== 'confirmed').length} />
                 </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Needs detail</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t.integrityNeedsDetail}</div>
               </div>
             </div>
             {liveReconciliation && liveReconciliation.visitsMentioned !== undefined && liveReconciliation.visitsMentioned !== liveReconciliation.recordsFound && (
               <div className="badge badge-warning" style={{ width: '100%', marginTop: 8, justifyContent: 'center' }}>
-                Mismatch: {liveReconciliation.visitsMentioned} mentioned vs {liveReconciliation.recordsFound} saved
+                {t.integrityMismatchPrefix} {formatLocalizedNumber(liveReconciliation.visitsMentioned, lang)} / {formatLocalizedNumber(liveReconciliation.recordsFound, lang)}
               </div>
             )}
           </div>
@@ -1267,13 +1301,13 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
                 <MessageSquare size={17} color="#E2573F" />
-                Captured in Session ({liveRecords.length})
+                {t.capturedInSession} ({formatLocalizedNumber(liveRecords.length, lang)})
               </h3>
             </div>
 
             {liveRecords.length === 0 ? (
               <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
-                Every visit you mention is automatically split into separate beneficiary entries, partially saved, and sent to Review.
+                {t.capturedEmptyDesc}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1289,26 +1323,26 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                       <strong style={{ fontSize: '0.94rem' }}>
-                        {r.fields.name?.value || 'Unnamed Beneficiary'}
+                        {r.fields.name?.value || t.unnamedBeneficiary}
                       </strong>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         {stampedRecordIds.has(r.id) && (
-                          <span data-testid="ink-stamp-saved" className="ink-stamp-seal">SAVED</span>
+                          <span data-testid="ink-stamp-saved" className="ink-stamp-seal">{t.savedStamp}</span>
                         )}
                         <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : 'badge-warning'}`}>
-                          {r.status.replace(/_/g, ' ')}
+                          {getLocalizedStatusLabel(r.status, lang)}
                         </span>
                       </div>
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {r.fields.beneficiaryType?.value?.replace('_', ' ') || 'Type pending'}
+                      {r.fields.beneficiaryType?.value ? getLocalizedBeneficiaryTypeLabel(r.fields.beneficiaryType.value, lang) : t.typePending}
                       {r.fields.gestation ? ` · ${r.fields.gestation.value.raw}` : ''}
                       {r.fields.age ? ` · ${r.fields.age.value.raw}` : ''}
                       {r.fields.place ? ` · ${r.fields.place.value}` : ''}
                     </div>
                     {r.issues.length > 0 && (
                       <div style={{ marginTop: 6, fontSize: '0.78rem', color: 'var(--color-warning-text)' }}>
-                        Missing: {r.issues.map((i) => i.field).join(', ')}
+                        {t.missingPrefix} {r.issues.map((i) => i.field).join(', ')}
                       </div>
                     )}
                   </div>

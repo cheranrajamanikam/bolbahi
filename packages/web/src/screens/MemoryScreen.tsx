@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { Language, translations } from '../i18n';
+import { formatLocalizedNumber, getTranslation, Language } from '../i18n';
 import {
   addMemoryItemApi,
   deleteAllData,
@@ -32,11 +32,11 @@ interface MemoryScreenProps {
 }
 
 export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset }) => {
-  const t = translations[lang] || translations.en;
+  const t = getTranslation(lang);
 
   const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
   const [suggestions, setSuggestions] = useState<Array<{ id: string; kind: 'term' | 'place' | 'preference'; text: string }>>([]);
-  const [backendInfo, setBackendInfo] = useState<string>('Checking vector store...');
+  const [backendInfo, setBackendInfo] = useState<string>(t.statusChecking);
   const [searchQuery, setSearchQuery] = useState('');
   const [newKind, setNewKind] = useState<'term' | 'place' | 'preference'>('term');
   const [newText, setNewText] = useState('');
@@ -139,7 +139,7 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
           </span>
           <h2 style={{ fontSize: '1.7rem', fontWeight: 800 }}>{t.memTitle}</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.94rem', marginTop: 4 }}>
-            PostgreSQL + pgvector semantic vocabulary & approved location memory. Strictly isolated from beneficiary health records.
+            {t.memVectorDesc}
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -149,7 +149,7 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
             className="btn-secondary"
           >
             {roundtripTesting ? <Loader2 size={16} className="spin" /> : <PlayCircle size={16} />}
-            Test Memory (Write → Read → Search)
+            {t.testMemoryBtn}
           </button>
           <button onClick={handleDeleteAll} className="btn-secondary" style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger-border)' }}>
             <Trash2 size={16} /> {t.deleteAllData}
@@ -189,7 +189,7 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
       <div className="surface-card" style={{ marginBottom: 20, borderLeft: '4px solid var(--color-success)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 8 }}>
           <ShieldCheck size={18} color="var(--color-success)" />
-          <span>Memory Separation & Zero-PII Safeguards</span>
+          <span>{t.memSafeguardsTitle}</span>
         </div>
         <ul style={{ paddingLeft: 20, margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
           <li><strong>No Sensitive Beneficiary Data:</strong> Patient names, phone numbers, Aadhaar IDs, and clinical conditions are blocked from general vector memory.</li>
@@ -209,23 +209,23 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
         <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <h3 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 8 }}>
             <BookOpen size={17} color="var(--brand-blue)" />
-            Add Approved Term or Place
+            {t.addApprovedTermTitle}
           </h3>
           <form onSubmit={handleAdd} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select value={newKind} onChange={(e) => setNewKind(e.target.value as any)} style={{ width: 'auto', minWidth: 120 }}>
-              <option value="term">Term</option>
-              <option value="place">Village / Place</option>
-              <option value="preference">Preference</option>
+              <option value="term">{t.kindTerm}</option>
+              <option value="place">{t.kindPlace}</option>
+              <option value="preference">{t.kindPreference}</option>
             </select>
             <input
               type="text"
               value={newText}
               onChange={(e) => setNewText(e.target.value)}
-              placeholder="e.g. VHND, Kalyanpur Sub-centre..."
+              placeholder={t.villagePlaceholder}
               style={{ flex: 1, minWidth: 180 }}
             />
             <button type="submit" className="btn-primary" style={{ minHeight: 40 }}>
-              <Plus size={16} /> Add
+              <Plus size={16} /> {t.addBtn}
             </button>
           </form>
 
@@ -234,15 +234,15 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Semantic search memory..."
+              placeholder={t.searchMemoryPlaceholder}
               style={{ flex: 1 }}
             />
             <button type="submit" className="btn-blue" style={{ minHeight: 40 }}>
-              <Search size={15} /> Search
+              <Search size={15} /> {t.searchBtn}
             </button>
             {searchQuery && (
               <button type="button" onClick={() => { setSearchQuery(''); loadAll(); }} className="btn-secondary" style={{ minHeight: 40 }}>
-                Reset
+                {t.resetBtn}
               </button>
             )}
           </form>
@@ -252,19 +252,19 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
         <div className="surface-card">
           <h3 style={{ fontSize: '1.05rem', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
             <Sparkles size={17} color="var(--vermilion)" />
-            Suggested Frontline Vocabulary ({suggestions.length})
+            {t.suggestedVocabTitle} ({formatLocalizedNumber(suggestions.length, lang)})
           </h3>
           {suggestions.length === 0 ? (
-            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>All default suggestions are already approved.</p>
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{t.allCaughtUp}</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {suggestions.map((s) => (
                 <div key={s.id} style={{ padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--bg-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontSize: '0.88rem' }}>
-                    <strong>[{s.kind}]</strong> {s.text}
+                    <strong>[{s.kind === 'place' ? t.kindPlace : s.kind === 'preference' ? t.kindPreference : t.kindTerm}]</strong> {s.text}
                   </span>
                   <button onClick={() => handleApproveSuggestion(s)} className="btn-secondary" style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}>
-                    Approve
+                    {t.approveBtn}
                   </button>
                 </div>
               ))}
@@ -276,16 +276,16 @@ export const MemoryScreen: React.FC<MemoryScreenProps> = ({ lang, onDataReset })
       {/* Stored Memory Items */}
       <div className="surface-card" style={{ marginBottom: 22 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h3 style={{ fontSize: '1.1rem' }}>{t.approvedTerms} ({memoryItems.length})</h3>
+          <h3 style={{ fontSize: '1.1rem' }}>{t.approvedTerms} ({formatLocalizedNumber(memoryItems.length, lang)})</h3>
           <button onClick={handleDeleteAll} className="btn-secondary" style={{ minHeight: 36, color: 'var(--color-danger)', borderColor: 'var(--color-danger-border)' }}>
             <Trash2 size={15} /> {t.deleteAllData}
           </button>
         </div>
 
         {loading ? (
-          <p style={{ color: 'var(--text-muted)' }}>Loading memory items...</p>
+          <p style={{ color: 'var(--text-muted)' }}>{t.loadingMemory}</p>
         ) : memoryItems.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)' }}>No memory items stored.</p>
+          <p style={{ color: 'var(--text-muted)' }}>{t.noMemoryItems}</p>
         ) : (
           <div className="grid-3" style={{ gap: 10 }}>
             {memoryItems.map((item) => (
