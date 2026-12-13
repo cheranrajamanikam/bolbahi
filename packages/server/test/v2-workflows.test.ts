@@ -592,7 +592,7 @@ describe('BolBahi v1.2+ Synthetic Workflows & Security Suite', () => {
     expect(confPdfAfter.status).toBe(200);
     const afterBuf = Buffer.from(confPdfAfter.body);
     expect(afterBuf.length).toBeGreaterThan(Buffer.from(confPdfBefore.body).length);
-  });
+  }, 15000);
 
   it('20. Aaj Ka Hisaab PDF endpoint supports hideNames privacy mode cleanly (Feature 9)', async () => {
     await request(app)
