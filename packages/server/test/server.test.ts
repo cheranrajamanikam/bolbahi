@@ -258,4 +258,110 @@ describe('Bolbahi Server API Suite', () => {
       global.fetch = origFetch;
     }
   });
+
+  it('10. Configured PostgreSQL unreachable fails loudly with 503 and NEVER falls back to JSON', async () => {
+    const { resolvePrimaryDataStore } = await import('../src/db/store-factory.js');
+    const prevDb = process.env.DATABASE_URL;
+    const prevStorage = process.env.STORAGE;
+    process.env.DATABASE_URL = 'postgresql://bolbahi:SuperSecretPass123@127.0.0.1:5999/bolbahi';
+    delete process.env.STORAGE;
+    process.env.DATABASE_CONNECT_TIMEOUT_MS = '800';
+
+    try {
+      const { store: downStore, startupError } = await resolvePrimaryDataStore({
+        databaseUrl: process.env.DATABASE_URL,
+        nodeEnv: 'development',
+        dataDir: testDataDir
+      });
+      expect(downStore.isPostgres).toBe(false);
+      expect(downStore.isUnavailable).toBe(true);
+      expect(startupError || '').not.toContain('SuperSecretPass123');
+
+      const downApp = createApp(downStore, new MockSTTProvider());
+
+      const healthRes = await request(downApp).get('/api/health');
+      expect(healthRes.status).toBe(503);
+      expect(healthRes.body.storage).toBe('unavailable');
+
+      const intRes = await request(downApp).get('/api/health/integrations');
+      expect(intRes.status).toBe(200);
+      expect(intRes.body.integrations.postgres.status).toBe('UNAVAILABLE');
+      expect(intRes.body.integrations.postgres.activeStorageProvider).toBe('unavailable');
+      expect(intRes.body.integrations.postgres.liveConnectionTest).toBe(false);
+      expect(intRes.body.integrations.postgres.error).toBeTruthy();
+
+      const writeRes = await request(downApp)
+        .post('/api/sessions')
+        .set('x-bolbahi-access-code', accessCode)
+        .send({ consentGiven: true, language: 'en', transcript: 'Visited Sunita in Rampur.' });
+      expect(writeRes.status).toBe(503);
+      expect(writeRes.body.error.code).toBe('STORAGE_UNAVAILABLE');
+    } finally {
+      if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
+      else delete process.env.DATABASE_URL;
+      if (prevStorage !== undefined) process.env.STORAGE = prevStorage;
+      else delete process.env.STORAGE;
+      delete process.env.DATABASE_CONNECT_TIMEOUT_MS;
+    }
+  });
+
+  it('11. SSL resolver handles local vs hosted Postgres URLs cleanly and STORAGE=json is opt-in only', async () => {
+    const { resolvePostgresSslConfig, redactConnectionError } = await import('../src/db/postgres-store.js');
+    const { resolvePrimaryDataStore } = await import('../src/db/store-factory.js');
+
+    expect(resolvePostgresSslConfig('postgresql://u:p@127.0.0.1:5432/bolbahi')).toBe(false);
+    expect(resolvePostgresSslConfig('postgresql://u:p@dpg-xyz.oregon-postgres.render.com/bolbahi')).toEqual({
+      rejectUnauthorized: false
+    });
+    expect(resolvePostgresSslConfig('postgresql://u:p@dpg-xyz.render.com/bolbahi?sslmode=disable')).toBe(false);
+    expect(redactConnectionError('connect failed for postgresql://admin:TopSecretPW@db.example.com:5432/app')).not.toContain('TopSecretPW');
+
+    const { store: explicitJson } = await resolvePrimaryDataStore({
+      storageMode: 'json',
+      dataDir: testDataDir,
+      nodeEnv: 'development'
+    });
+    expect(explicitJson.isPostgres).toBe(false);
+    expect(explicitJson.isUnavailable).toBeFalsy();
+  });
+
+  it('12. Preserves confirmed records against unconfirmed draft overwrites and persists preferences/summaries', async () => {
+    const createRes = await request(app)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({
+        consentGiven: true,
+        language: 'en',
+        transcript: 'Visited Sunita at Kalyanpur village, 7 months pregnant.'
+      });
+    expect(createRes.status).toBe(201);
+    const rec = createRes.body.records[0];
+
+    const confRes = await request(app)
+      .post(`/api/records/${rec.id}/confirm`)
+      .set('x-bolbahi-access-code', accessCode);
+    expect(confRes.status).toBe(200);
+    expect(confRes.body.record.status).toBe('confirmed');
+
+    // Attempt to overwrite confirmed record with an unconfirmed draft payload using same ID
+    await store.saveRecord({
+      ...confRes.body.record,
+      status: 'captured',
+      confirmedAt: undefined
+    });
+    const fetched = await store.getRecord(rec.id);
+    expect(fetched?.status).toBe('confirmed');
+
+    const putPref = await request(app)
+      .put('/api/preferences')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ language: 'kn', theme: 'dark', minutesPerVisit: 8, roleTemplate: 'ANM', soundCues: false, hideNamesOnShare: true });
+    expect(putPref.status).toBe(200);
+    const getPref = await request(app)
+      .get('/api/preferences')
+      .set('x-bolbahi-access-code', accessCode);
+    expect(getPref.status).toBe(200);
+    expect(getPref.body.preferences.language).toBe('kn');
+    expect(getPref.body.preferences.theme).toBe('dark');
+  });
 });

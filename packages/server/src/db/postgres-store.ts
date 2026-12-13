@@ -1,54 +1,201 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { Pool } from 'pg';
+import { fileURLToPath } from 'url';
+import { Pool, PoolConfig } from 'pg';
 import { BeneficiaryRecord, FollowUpItem, MemoryItem, Session } from '@bolbahi/core';
-import { AuditLogInput, IDataStore, MemoryItemWithVector } from '../storage.js';
+import {
+  AuditLogInput,
+  DailySummaryRecord,
+  DatabaseHealthDiagnostics,
+  IDataStore,
+  MemoryItemWithVector,
+  WorkerPreferencesRecord,
+  WorkerSessionRecord
+} from '../storage.js';
 import { StoredWorker } from '../auth-service.js';
+
+export function redactConnectionError(raw: unknown): string {
+  const msg = raw instanceof Error ? raw.message : String(raw || 'Unknown database error');
+  return msg
+    .replace(/postgres(?:ql)?:\/\/([^:\s]+):([^@\s]+)@/gi, 'postgresql://$1:***@')
+    .replace(/password=([^\s;&]+)/gi, 'password=***')
+    .slice(0, 320);
+}
+
+export function resolvePostgresSslConfig(connectionString: string): PoolConfig['ssl'] {
+  const explicitSsl = (process.env.DATABASE_SSL || '').trim().toLowerCase();
+  const pgSslMode = (process.env.PGSSLMODE || '').trim().toLowerCase();
+  let urlSslMode = '';
+  let hostname = '';
+  try {
+    const parsed = new URL(connectionString);
+    hostname = parsed.hostname.toLowerCase();
+    urlSslMode = (parsed.searchParams.get('sslmode') || '').trim().toLowerCase();
+  } catch {
+    // Non-URL connection string; fall back to env flags
+  }
+
+  const mode = explicitSsl || urlSslMode || pgSslMode;
+  if (mode === 'false' || mode === 'disable' || mode === 'off' || mode === '0') {
+    return false;
+  }
+  if (mode === 'verify-full' || mode === 'strict') {
+    return { rejectUnauthorized: true };
+  }
+  if (mode === 'true' || mode === 'require' || mode === 'prefer' || mode === 'no-verify' || mode === '1') {
+    return { rejectUnauthorized: false };
+  }
+
+  const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+  return isLocalHost || !hostname ? false : { rejectUnauthorized: false };
+}
 
 export class PostgresDataStore implements IDataStore {
   public readonly isPostgres = true;
+  public readonly storageProviderName = 'postgresql' as const;
   private pool: Pool;
   private initialized = false;
+  private migrationStatus: 'applied' | 'pending' | 'failed' = 'pending';
+  private migrationVersion: string | null = null;
+  private lastSuccessfulConnectionAt: string | null = null;
+  private lastError: string | undefined;
 
   constructor(connectionString: string) {
+    const connectTimeout = Number(process.env.DATABASE_CONNECT_TIMEOUT_MS || 8000);
+    const statementTimeout = Number(process.env.DATABASE_STATEMENT_TIMEOUT_MS || 15000);
     this.pool = new Pool({
       connectionString,
-      max: 10,
+      max: Number(process.env.DATABASE_POOL_MAX || 10),
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000
+      connectionTimeoutMillis: Number.isFinite(connectTimeout) ? connectTimeout : 8000,
+      statement_timeout: Number.isFinite(statementTimeout) ? statementTimeout : 15000,
+      query_timeout: 15000,
+      ssl: resolvePostgresSslConfig(connectionString)
     });
     this.pool.on('error', (err) => {
-      console.error('PostgreSQL pool error:', err.message);
+      const redacted = redactConnectionError(err);
+      this.lastError = redacted;
+      console.error('PostgreSQL pool error:', redacted);
     });
   }
 
-  public async init(): Promise<void> {
-    if (this.initialized) return;
+  public async close(): Promise<void> {
+    await this.pool.end();
+  }
+
+  private resolveMigrationsDir(): string {
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
     const candidates = [
+      path.resolve(moduleDir, 'migrations'),
       path.resolve('dist/db/migrations'),
       path.resolve('src/db/migrations'),
       path.resolve('packages/server/dist/db/migrations'),
       path.resolve('packages/server/src/db/migrations')
     ];
-    const migrationsDir = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isDirectory());
-    if (!migrationsDir) {
+    const dir = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isDirectory());
+    if (!dir) {
       throw new Error('PostgreSQL migrations directory not found.');
     }
-    const sqlFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
-    for (const file of sqlFiles) {
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
-      await this.pool.query(sql);
-    }
-    this.initialized = true;
+    return dir;
   }
 
-  public async checkConnection(): Promise<{ ok: boolean; pgvector: boolean; error?: string }> {
+  public async init(): Promise<void> {
+    if (this.initialized) return;
+    try {
+      await this.pool.query('SELECT 1');
+      await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version TEXT PRIMARY KEY,
+          checksum TEXT NOT NULL,
+          applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+
+      const migrationsDir = this.resolveMigrationsDir();
+      const sqlFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+      const appliedRes = await this.pool.query('SELECT version, checksum FROM schema_migrations ORDER BY version ASC');
+      const appliedMap = new Map<string, string>(
+        appliedRes.rows.map((r: any) => [String(r.version), String(r.checksum)])
+      );
+
+      for (const file of sqlFiles) {
+        const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+        const checksum = crypto.createHash('sha256').update(sql).digest('hex');
+        if (appliedMap.get(file) === checksum) {
+          this.migrationVersion = file;
+          continue;
+        }
+        const client = await this.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(sql);
+          await client.query(
+            `INSERT INTO schema_migrations (version, checksum, applied_at)
+             VALUES ($1, $2, NOW())
+             ON CONFLICT (version) DO UPDATE SET checksum = EXCLUDED.checksum, applied_at = NOW()`,
+            [file, checksum]
+          );
+          await client.query('COMMIT');
+          this.migrationVersion = file;
+        } catch (migErr) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw migErr;
+        } finally {
+          client.release();
+        }
+      }
+
+      if (!this.migrationVersion && sqlFiles.length > 0) {
+        this.migrationVersion = sqlFiles[sqlFiles.length - 1];
+      }
+      this.migrationStatus = 'applied';
+      this.lastSuccessfulConnectionAt = new Date().toISOString();
+      this.lastError = undefined;
+      this.initialized = true;
+    } catch (err: any) {
+      const redacted = redactConnectionError(err);
+      this.migrationStatus = 'failed';
+      this.lastError = redacted;
+      throw new Error(redacted);
+    }
+  }
+
+  public async checkConnection(): Promise<DatabaseHealthDiagnostics> {
     try {
       await this.pool.query('SELECT 1');
       const ext = await this.pool.query("SELECT extname FROM pg_extension WHERE extname = 'vector'");
-      return { ok: true, pgvector: ext.rows.length > 0 };
+      const mig = await this.pool
+        .query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
+        .catch(() => ({ rows: [] as any[] }));
+      if (mig.rows[0]?.version) {
+        this.migrationVersion = String(mig.rows[0].version);
+        this.migrationStatus = 'applied';
+      }
+      this.lastSuccessfulConnectionAt = new Date().toISOString();
+      this.lastError = undefined;
+      return {
+        ok: true,
+        pgvector: ext.rows.length > 0,
+        activeStorageProvider: 'postgresql',
+        liveConnectionTest: true,
+        migrationStatus: this.migrationStatus,
+        migrationVersion: this.migrationVersion,
+        lastSuccessfulConnectionAt: this.lastSuccessfulConnectionAt
+      };
     } catch (err: any) {
-      return { ok: false, pgvector: false, error: err.message };
+      const redacted = redactConnectionError(err);
+      this.lastError = redacted;
+      return {
+        ok: false,
+        pgvector: false,
+        activeStorageProvider: 'postgresql',
+        liveConnectionTest: false,
+        migrationStatus: this.migrationStatus,
+        migrationVersion: this.migrationVersion,
+        lastSuccessfulConnectionAt: this.lastSuccessfulConnectionAt,
+        error: redacted
+      };
     }
   }
 
@@ -138,7 +285,8 @@ export class PostgresDataStore implements IDataStore {
              issues = EXCLUDED.issues,
              corrections = EXCLUDED.corrections,
              updated_at = NOW(),
-             confirmed_at = EXCLUDED.confirmed_at`,
+             confirmed_at = EXCLUDED.confirmed_at
+           WHERE records.status <> 'confirmed' OR EXCLUDED.status = 'confirmed'`,
           [
             r.id,
             r.sessionId,
@@ -392,6 +540,120 @@ export class PostgresDataStore implements IDataStore {
     };
   }
 
+  public async saveWorkerSession(session: WorkerSessionRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO worker_sessions (id, worker_id, session_type, expires_at, revoked_at, created_at, last_seen_at)
+       VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, NOW()), NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         expires_at = EXCLUDED.expires_at,
+         revoked_at = EXCLUDED.revoked_at,
+         last_seen_at = NOW()`,
+      [
+        session.id,
+        session.workerId || 'default',
+        session.sessionType,
+        session.expiresAt,
+        session.revokedAt || null,
+        session.createdAt || null
+      ]
+    );
+  }
+
+  public async getWorkerSession(id: string): Promise<WorkerSessionRecord | null> {
+    const res = await this.pool.query('SELECT * FROM worker_sessions WHERE id = $1', [id]);
+    if (res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      workerId: r.worker_id,
+      sessionType: r.session_type,
+      expiresAt: new Date(r.expires_at).toISOString(),
+      revokedAt: r.revoked_at ? new Date(r.revoked_at).toISOString() : undefined,
+      createdAt: new Date(r.created_at).toISOString(),
+      lastSeenAt: new Date(r.last_seen_at).toISOString()
+    };
+  }
+
+  public async revokeWorkerSession(id: string): Promise<void> {
+    await this.pool.query('UPDATE worker_sessions SET revoked_at = NOW() WHERE id = $1', [id]);
+  }
+
+  public async getWorkerPreferences(workerId: string): Promise<WorkerPreferencesRecord | null> {
+    const res = await this.pool.query('SELECT * FROM worker_preferences WHERE worker_id = $1', [workerId || 'default']);
+    if (res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      workerId: r.worker_id,
+      language: r.language,
+      theme: r.theme === 'dark' ? 'dark' : 'light',
+      minutesPerVisit: Number(r.minutes_per_visit || 6),
+      roleTemplate: r.role_template === 'ANM' || r.role_template === 'Anganwadi' ? r.role_template : 'ASHA',
+      soundCues: Boolean(r.sound_cues),
+      hideNamesOnShare: Boolean(r.hide_names_on_share),
+      updatedAt: new Date(r.updated_at).toISOString()
+    };
+  }
+
+  public async saveWorkerPreferences(prefs: WorkerPreferencesRecord): Promise<WorkerPreferencesRecord> {
+    const key = prefs.workerId || 'default';
+    const res = await this.pool.query(
+      `INSERT INTO worker_preferences (worker_id, language, theme, minutes_per_visit, role_template, sound_cues, hide_names_on_share, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+       ON CONFLICT (worker_id) DO UPDATE SET
+         language = EXCLUDED.language,
+         theme = EXCLUDED.theme,
+         minutes_per_visit = EXCLUDED.minutes_per_visit,
+         role_template = EXCLUDED.role_template,
+         sound_cues = EXCLUDED.sound_cues,
+         hide_names_on_share = EXCLUDED.hide_names_on_share,
+         updated_at = NOW()
+       RETURNING *`,
+      [key, prefs.language, prefs.theme, prefs.minutesPerVisit, prefs.roleTemplate, prefs.soundCues, prefs.hideNamesOnShare]
+    );
+    const r = res.rows[0];
+    return {
+      workerId: r.worker_id,
+      language: r.language,
+      theme: r.theme === 'dark' ? 'dark' : 'light',
+      minutesPerVisit: Number(r.minutes_per_visit || 6),
+      roleTemplate: r.role_template,
+      soundCues: Boolean(r.sound_cues),
+      hideNamesOnShare: Boolean(r.hide_names_on_share),
+      updatedAt: new Date(r.updated_at).toISOString()
+    };
+  }
+
+  public async saveDailySummary(entry: DailySummaryRecord): Promise<void> {
+    const key = entry.workerId || 'default';
+    await this.pool.query(
+      `INSERT INTO daily_summaries (worker_id, summary_date, summary_json, ai_summary_text, source, updated_at)
+       VALUES ($1, $2::date, $3, $4, $5, NOW())
+       ON CONFLICT (worker_id, summary_date) DO UPDATE SET
+         summary_json = EXCLUDED.summary_json,
+         ai_summary_text = COALESCE(EXCLUDED.ai_summary_text, daily_summaries.ai_summary_text),
+         source = EXCLUDED.source,
+         updated_at = NOW()`,
+      [key, entry.summaryDate, JSON.stringify(entry.summaryJson), entry.aiSummaryText || null, entry.source]
+    );
+  }
+
+  public async getDailySummary(workerId: string, summaryDate: string): Promise<DailySummaryRecord | null> {
+    const res = await this.pool.query(
+      'SELECT * FROM daily_summaries WHERE worker_id = $1 AND summary_date = $2::date',
+      [workerId || 'default', summaryDate]
+    );
+    if (res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      workerId: r.worker_id,
+      summaryDate: PostgresDataStore.formatDateCol(r.summary_date) || summaryDate,
+      summaryJson: r.summary_json,
+      aiSummaryText: r.ai_summary_text || undefined,
+      source: r.source,
+      updatedAt: new Date(r.updated_at).toISOString()
+    };
+  }
+
   public async logAudit(entry: AuditLogInput): Promise<void> {
     await this.pool.query(
       'INSERT INTO audit_logs (worker_id, action, target_id, detail) VALUES ($1, $2, $3, $4)',
@@ -415,13 +677,14 @@ export class PostgresDataStore implements IDataStore {
 
   public async deleteAllData(workerId?: string): Promise<void> {
     if (!workerId) {
-      await this.pool.query('TRUNCATE followups, records, sessions, memory_items CASCADE');
+      await this.pool.query('TRUNCATE followups, records, sessions, memory_items, daily_summaries CASCADE');
       return;
     }
     await this.pool.query('DELETE FROM followups WHERE worker_id = $1', [workerId]);
     await this.pool.query('DELETE FROM records WHERE worker_id = $1', [workerId]);
     await this.pool.query('DELETE FROM sessions WHERE worker_id = $1', [workerId]);
     await this.pool.query('DELETE FROM memory_items WHERE worker_id = $1', [workerId]);
+    await this.pool.query('DELETE FROM daily_summaries WHERE worker_id = $1', [workerId]);
   }
 
   private mapSession(r: any): Session {

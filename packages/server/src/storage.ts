@@ -12,10 +12,52 @@ export interface AuditLogInput {
   detail?: string;
 }
 
+export interface WorkerSessionRecord {
+  id: string;
+  workerId: string;
+  sessionType: 'workspace' | 'worker';
+  expiresAt: string;
+  revokedAt?: string;
+  createdAt?: string;
+  lastSeenAt?: string;
+}
+
+export interface WorkerPreferencesRecord {
+  workerId: string;
+  language: string;
+  theme: 'light' | 'dark';
+  minutesPerVisit: number;
+  roleTemplate: 'ASHA' | 'ANM' | 'Anganwadi';
+  soundCues: boolean;
+  hideNamesOnShare: boolean;
+  updatedAt?: string;
+}
+
+export interface DailySummaryRecord {
+  workerId: string;
+  summaryDate: string;
+  summaryJson: any;
+  aiSummaryText?: string;
+  source: 'llm' | 'rules' | 'rules-fallback';
+  updatedAt?: string;
+}
+
+export interface DatabaseHealthDiagnostics {
+  ok: boolean;
+  pgvector: boolean;
+  activeStorageProvider: 'postgresql' | 'json' | 'unavailable';
+  liveConnectionTest: boolean;
+  migrationStatus: 'applied' | 'pending' | 'failed' | 'not_applicable';
+  migrationVersion: string | null;
+  lastSuccessfulConnectionAt: string | null;
+  error?: string;
+}
+
 export interface IDataStore {
   isPostgres?: boolean;
   isUnavailable?: boolean;
   unavailableReason?: string;
+  storageProviderName?: 'postgresql' | 'json' | 'unavailable';
 
   // Sessions
   saveSession(session: Session): Promise<void>;
@@ -51,15 +93,23 @@ export interface IDataStore {
   completeFollowUp(id: string): Promise<FollowUpItem | null>;
   snoozeFollowUp(id: string, dueDateIso: string, dueText: string): Promise<FollowUpItem | null>;
 
-  // Audit & Maintenance
+  // Audit, Preferences, Sessions, Daily Summaries & Maintenance
+  saveWorkerSession?(session: WorkerSessionRecord): Promise<void>;
+  getWorkerSession?(id: string): Promise<WorkerSessionRecord | null>;
+  revokeWorkerSession?(id: string): Promise<void>;
+  getWorkerPreferences?(workerId: string): Promise<WorkerPreferencesRecord | null>;
+  saveWorkerPreferences?(prefs: WorkerPreferencesRecord): Promise<WorkerPreferencesRecord>;
+  saveDailySummary?(entry: DailySummaryRecord): Promise<void>;
+  getDailySummary?(workerId: string, summaryDate: string): Promise<DailySummaryRecord | null>;
   logAudit(entry: AuditLogInput): Promise<void>;
   listAuditLogsForTarget?(targetId: string): Promise<Array<AuditLogInput & { createdAt: string }>>;
   deleteAllData(workerId?: string): Promise<void>;
-  checkConnection?(): Promise<{ ok: boolean; pgvector: boolean; error?: string }>;
+  checkConnection?(): Promise<DatabaseHealthDiagnostics>;
 }
 
 export class JsonFileDataStore implements IDataStore {
   public readonly isPostgres = false;
+  public readonly storageProviderName = 'json' as const;
   private dataDir: string;
   private sessionsFile: string;
   private recordsFile: string;
@@ -67,6 +117,9 @@ export class JsonFileDataStore implements IDataStore {
   private workersFile: string;
   private followupsFile: string;
   private auditFile: string;
+  private workerSessionsFile: string;
+  private preferencesFile: string;
+  private dailySummariesFile: string;
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(dataDir: string = './data') {
@@ -80,12 +133,18 @@ export class JsonFileDataStore implements IDataStore {
     this.workersFile = path.join(this.dataDir, 'workers.json');
     this.followupsFile = path.join(this.dataDir, 'followups.json');
     this.auditFile = path.join(this.dataDir, 'audit.json');
+    this.workerSessionsFile = path.join(this.dataDir, 'worker_sessions.json');
+    this.preferencesFile = path.join(this.dataDir, 'worker_preferences.json');
+    this.dailySummariesFile = path.join(this.dataDir, 'daily_summaries.json');
 
     this.initFile(this.sessionsFile, []);
     this.initFile(this.recordsFile, []);
     this.initFile(this.workersFile, []);
     this.initFile(this.followupsFile, []);
     this.initFile(this.auditFile, []);
+    this.initFile(this.workerSessionsFile, []);
+    this.initFile(this.preferencesFile, []);
+    this.initFile(this.dailySummariesFile, []);
     this.initFile(this.memoryFile, [
       {
         id: 'mem_1',
@@ -210,6 +269,10 @@ export class JsonFileDataStore implements IDataStore {
         };
         const idx = list.findIndex((item) => item.id === r.id);
         if (idx >= 0) {
+          // Never overwrite an officially confirmed record with an unconfirmed draft
+          if (list[idx].status === 'confirmed' && enriched.status !== 'confirmed') {
+            continue;
+          }
           list[idx] = enriched;
         } else {
           list.push(enriched);
@@ -353,6 +416,69 @@ export class JsonFileDataStore implements IDataStore {
     return list[idx];
   }
 
+  public async saveWorkerSession(session: WorkerSessionRecord): Promise<void> {
+    return this.withWriteLock(() => {
+      const list = this.readJson<WorkerSessionRecord[]>(this.workerSessionsFile);
+      const idx = list.findIndex((s) => s.id === session.id);
+      const next = { ...session, lastSeenAt: new Date().toISOString(), createdAt: session.createdAt || new Date().toISOString() };
+      if (idx >= 0) list[idx] = next;
+      else list.push(next);
+      this.writeJson(this.workerSessionsFile, list);
+    });
+  }
+
+  public async getWorkerSession(id: string): Promise<WorkerSessionRecord | null> {
+    return this.readJson<WorkerSessionRecord[]>(this.workerSessionsFile).find((s) => s.id === id) || null;
+  }
+
+  public async revokeWorkerSession(id: string): Promise<void> {
+    return this.withWriteLock(() => {
+      const list = this.readJson<WorkerSessionRecord[]>(this.workerSessionsFile);
+      const idx = list.findIndex((s) => s.id === id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], revokedAt: new Date().toISOString() };
+        this.writeJson(this.workerSessionsFile, list);
+      }
+    });
+  }
+
+  public async getWorkerPreferences(workerId: string): Promise<WorkerPreferencesRecord | null> {
+    return this.readJson<WorkerPreferencesRecord[]>(this.preferencesFile).find((p) => p.workerId === (workerId || 'default')) || null;
+  }
+
+  public async saveWorkerPreferences(prefs: WorkerPreferencesRecord): Promise<WorkerPreferencesRecord> {
+    return this.withWriteLock(() => {
+      const list = this.readJson<WorkerPreferencesRecord[]>(this.preferencesFile);
+      const key = prefs.workerId || 'default';
+      const saved: WorkerPreferencesRecord = { ...prefs, workerId: key, updatedAt: new Date().toISOString() };
+      const idx = list.findIndex((p) => p.workerId === key);
+      if (idx >= 0) list[idx] = saved;
+      else list.push(saved);
+      this.writeJson(this.preferencesFile, list);
+      return saved;
+    });
+  }
+
+  public async saveDailySummary(entry: DailySummaryRecord): Promise<void> {
+    return this.withWriteLock(() => {
+      const list = this.readJson<DailySummaryRecord[]>(this.dailySummariesFile);
+      const key = entry.workerId || 'default';
+      const saved: DailySummaryRecord = { ...entry, workerId: key, updatedAt: new Date().toISOString() };
+      const idx = list.findIndex((d) => d.workerId === key && d.summaryDate === entry.summaryDate);
+      if (idx >= 0) list[idx] = { ...list[idx], ...saved, aiSummaryText: saved.aiSummaryText ?? list[idx].aiSummaryText };
+      else list.push(saved);
+      this.writeJson(this.dailySummariesFile, list);
+    });
+  }
+
+  public async getDailySummary(workerId: string, summaryDate: string): Promise<DailySummaryRecord | null> {
+    return (
+      this.readJson<DailySummaryRecord[]>(this.dailySummariesFile).find(
+        (d) => d.workerId === (workerId || 'default') && d.summaryDate === summaryDate
+      ) || null
+    );
+  }
+
   public async logAudit(entry: AuditLogInput): Promise<void> {
     const list = this.readJson<Array<AuditLogInput & { createdAt: string }>>(this.auditFile);
     list.unshift({ ...entry, createdAt: new Date().toISOString() });
@@ -389,16 +515,40 @@ export class JsonFileDataStore implements IDataStore {
       this.followupsFile,
       this.readJson<FollowUpItem[]>(this.followupsFile).filter((f) => (f.workerId || 'default') !== workerId)
     );
+    this.writeJson(
+      this.dailySummariesFile,
+      this.readJson<DailySummaryRecord[]>(this.dailySummariesFile).filter((d) => (d.workerId || 'default') !== workerId)
+    );
+  }
+
+  public async checkConnection(): Promise<DatabaseHealthDiagnostics> {
+    return {
+      ok: true,
+      pgvector: false,
+      activeStorageProvider: 'json',
+      liveConnectionTest: true,
+      migrationStatus: 'not_applicable',
+      migrationVersion: null,
+      lastSuccessfulConnectionAt: new Date().toISOString()
+    };
   }
 }
 
 export class UnavailableDataStore implements IDataStore {
   public readonly isPostgres = false;
   public readonly isUnavailable = true;
+  public readonly storageProviderName = 'unavailable' as const;
   public readonly unavailableReason: string;
+  private migrationStatus: 'applied' | 'pending' | 'failed' | 'not_applicable';
+  private migrationVersion: string | null;
 
-  constructor(reason: string) {
+  constructor(
+    reason: string,
+    opts?: { migrationStatus?: 'applied' | 'pending' | 'failed' | 'not_applicable'; migrationVersion?: string | null }
+  ) {
     this.unavailableReason = reason;
+    this.migrationStatus = opts?.migrationStatus || 'failed';
+    this.migrationVersion = opts?.migrationVersion ?? null;
   }
 
   private fail(): never {
@@ -431,10 +581,26 @@ export class UnavailableDataStore implements IDataStore {
   public async listFollowUps(): Promise<FollowUpItem[]> { this.fail(); }
   public async completeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
   public async snoozeFollowUp(): Promise<FollowUpItem | null> { this.fail(); }
-  public async logAudit(): Promise<void> { /* non-fatal when DB unavailable */ }
-  public async listAuditLogsForTarget(): Promise<Array<AuditLogInput & { createdAt: string }>> { return []; }
+  public async saveWorkerSession(): Promise<void> { this.fail(); }
+  public async getWorkerSession(): Promise<WorkerSessionRecord | null> { this.fail(); }
+  public async revokeWorkerSession(): Promise<void> { this.fail(); }
+  public async getWorkerPreferences(): Promise<WorkerPreferencesRecord | null> { this.fail(); }
+  public async saveWorkerPreferences(): Promise<WorkerPreferencesRecord> { this.fail(); }
+  public async saveDailySummary(): Promise<void> { this.fail(); }
+  public async getDailySummary(): Promise<DailySummaryRecord | null> { this.fail(); }
+  public async logAudit(): Promise<void> { this.fail(); }
+  public async listAuditLogsForTarget(): Promise<Array<AuditLogInput & { createdAt: string }>> { this.fail(); }
   public async deleteAllData(): Promise<void> { this.fail(); }
-  public async checkConnection(): Promise<{ ok: boolean; pgvector: boolean; error?: string }> {
-    return { ok: false, pgvector: false, error: this.unavailableReason };
+  public async checkConnection(): Promise<DatabaseHealthDiagnostics> {
+    return {
+      ok: false,
+      pgvector: false,
+      activeStorageProvider: 'unavailable',
+      liveConnectionTest: false,
+      migrationStatus: this.migrationStatus,
+      migrationVersion: this.migrationVersion,
+      lastSuccessfulConnectionAt: null,
+      error: this.unavailableReason
+    };
   }
 }

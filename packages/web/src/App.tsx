@@ -21,7 +21,9 @@ import {
   WorkerProfile,
   WorkerRole
 } from '@bolbahi/core';
-import { ApiError, getAuthSession, getCurrentWorker, listRecords, registerWorker, loginWorker, setWorkerToken, unlockWorkspace } from './api';
+import { ApiError, getAuthSession, getCurrentWorker, listRecords, registerWorker, loginWorker, saveServerPreferences, setWorkerToken, unlockWorkspace } from './api';
+import { getMinutesPerVisitConfig, getRoleTemplateConfig } from './preferences';
+import { getSoundCuesEnabled } from './soundCues';
 import {
   LayoutDashboard,
   Mic,
@@ -139,6 +141,17 @@ export const App: React.FC = () => {
   const [unlockBusy, setUnlockBusy] = useState(false);
 
   useEffect(() => { applyTheme(isDarkMode); }, [isDarkMode]);
+  useEffect(() => {
+    if (needsAccessCode) return;
+    saveServerPreferences({
+      language: lang,
+      theme: isDarkMode ? 'dark' : 'light',
+      minutesPerVisit: getMinutesPerVisitConfig(),
+      roleTemplate: getRoleTemplateConfig(),
+      soundCues: getSoundCuesEnabled(),
+      hideNamesOnShare: true
+    });
+  }, [lang, isDarkMode, needsAccessCode, worker]);
   useEffect(() => {
     document.body.classList.remove('large-print', 'high-contrast');
     document.documentElement.removeAttribute('data-low-text');

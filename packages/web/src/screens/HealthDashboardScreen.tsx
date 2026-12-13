@@ -25,6 +25,11 @@ interface IntegrationResult {
   error?: string;
   detail?: string;
   checkedAt: string;
+  activeStorageProvider?: string;
+  liveConnectionTest?: boolean;
+  migrationStatus?: string;
+  migrationVersion?: string | null;
+  lastSuccessfulConnectionAt?: string | null;
 }
 
 const SERVICE_META: Record<string, { label: string; description: string; icon: React.FC<any> }> = {
@@ -152,6 +157,17 @@ export const HealthDashboardScreen: React.FC<{ lang?: string }> = () => {
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border-rule)', paddingTop: 8 }}>
                   <span><strong>Configured:</strong> {res.configured ? 'Yes' : 'No'}</span>
                   {res.latencyMs !== undefined && <span><strong>Latency:</strong> {res.latencyMs}ms</span>}
+                  {res.activeStorageProvider && <span><strong>Storage:</strong> {res.activeStorageProvider}</span>}
+                  {res.liveConnectionTest !== undefined && <span><strong>Live Query:</strong> {res.liveConnectionTest ? 'PASS' : 'FAIL'}</span>}
+                  {res.migrationStatus && (
+                    <span>
+                      <strong>Migrations:</strong> {res.migrationStatus}
+                      {res.migrationVersion ? ` (${res.migrationVersion})` : ''}
+                    </span>
+                  )}
+                  {res.lastSuccessfulConnectionAt && (
+                    <span><strong>Last OK:</strong> {new Date(res.lastSuccessfulConnectionAt).toLocaleTimeString()}</span>
+                  )}
                 </div>
               )}
               {res?.detail && <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>{res.detail}</p>}

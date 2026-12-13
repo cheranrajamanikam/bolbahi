@@ -792,3 +792,31 @@ export async function clearDemoData(): Promise<{
   });
   return safeJson(res);
 }
+
+export interface ServerPreferencesPayload {
+  language: 'hi' | 'kn' | 'ta' | 'te' | 'ml' | 'en';
+  theme: 'light' | 'dark';
+  minutesPerVisit: number;
+  roleTemplate: 'ASHA' | 'ANM' | 'Anganwadi';
+  soundCues: boolean;
+  hideNamesOnShare: boolean;
+}
+
+export async function getServerPreferences(): Promise<{ preferences: ServerPreferencesPayload } | null> {
+  const res = await apiFetch('/preferences', {}, {}, true);
+  if (!res.ok) return null;
+  return safeJson(res).catch(() => null);
+}
+
+export async function saveServerPreferences(prefs: ServerPreferencesPayload): Promise<void> {
+  await apiFetch(
+    '/preferences',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(prefs)
+    },
+    {},
+    true
+  ).catch(() => {});
+}

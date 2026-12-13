@@ -17,6 +17,7 @@ import {
   SupportedLanguage
 } from '@bolbahi/core';
 import { IDataStore } from '../storage.js';
+import { redactConnectionError } from '../db/postgres-store.js';
 import { STTProvider } from '../stt-service.js';
 import { SarvamTTSService } from '../tts-service.js';
 import { LLMService } from '../llm-service.js';
@@ -139,6 +140,11 @@ export function createApiRouter(
       error?: string;
       detail?: string;
       checkedAt: string;
+      activeStorageProvider?: 'postgresql' | 'json' | 'unavailable';
+      liveConnectionTest?: boolean;
+      migrationStatus?: 'applied' | 'pending' | 'failed' | 'not_applicable';
+      migrationVersion?: string | null;
+      lastSuccessfulConnectionAt?: string | null;
     }> = {};
 
     // 1-3. LLM Providers: Gemini, OpenAI, Groq
@@ -233,41 +239,90 @@ export function createApiRouter(
       };
     }
 
-    // 6 & 7. PostgreSQL + pgvector
-    if (!process.env.DATABASE_URL) {
+    // 6 & 7. PostgreSQL + pgvector (live query verified; never healthy just because URL exists)
+    const storageMode = (process.env.STORAGE || '').trim().toLowerCase();
+    const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
+    if (storageMode === 'json') {
       results.postgres = {
-        status: 'NOT_CONFIGURED',
-        configured: false,
-        detail: 'DATABASE_URL not set. Using local JSON file persistence.',
+        status: hasDatabaseUrl ? 'DEGRADED' : 'NOT_CONFIGURED',
+        configured: hasDatabaseUrl,
+        activeStorageProvider: 'json',
+        liveConnectionTest: false,
+        migrationStatus: 'not_applicable',
+        migrationVersion: null,
+        lastSuccessfulConnectionAt: null,
+        detail: 'Explicit STORAGE=json mode active for local development/testing.',
+        error: hasDatabaseUrl ? 'DATABASE_URL is set, overridden by explicit STORAGE=json.' : undefined,
         checkedAt: now()
       };
       results.pgvector = {
         status: 'NOT_CONFIGURED',
         configured: false,
-        detail: 'Using local 256-dim vector cosine similarity fallback.',
+        detail: 'Local 256-dim vector cosine similarity active (JSON store).',
         checkedAt: now()
       };
     } else if (store.checkConnection) {
       const t0 = Date.now();
       const dbCheck = await store.checkConnection();
       const latencyMs = Date.now() - t0;
-      results.postgres = dbCheck.ok
-        ? { status: 'HEALTHY', configured: true, latencyMs, detail: 'PostgreSQL pool connected', checkedAt: now() }
-        : { status: 'UNAVAILABLE', configured: true, latencyMs, error: dbCheck.error, checkedAt: now() };
+      const migNote = dbCheck.migrationVersion
+        ? `migration ${dbCheck.migrationVersion} (${dbCheck.migrationStatus})`
+        : `migration status: ${dbCheck.migrationStatus}`;
+      if (dbCheck.ok && dbCheck.liveConnectionTest) {
+        const migHealthy = dbCheck.migrationStatus === 'applied';
+        results.postgres = {
+          status: migHealthy ? 'HEALTHY' : 'DEGRADED',
+          configured: true,
+          latencyMs,
+          activeStorageProvider: dbCheck.activeStorageProvider,
+          liveConnectionTest: true,
+          migrationStatus: dbCheck.migrationStatus,
+          migrationVersion: dbCheck.migrationVersion,
+          lastSuccessfulConnectionAt: dbCheck.lastSuccessfulConnectionAt,
+          detail: `PostgreSQL pool connected · ${migNote}`,
+          error: migHealthy ? undefined : dbCheck.error,
+          checkedAt: now()
+        };
+      } else {
+        results.postgres = {
+          status: 'UNAVAILABLE',
+          configured: hasDatabaseUrl,
+          latencyMs,
+          activeStorageProvider: dbCheck.activeStorageProvider,
+          liveConnectionTest: false,
+          migrationStatus: dbCheck.migrationStatus,
+          migrationVersion: dbCheck.migrationVersion,
+          lastSuccessfulConnectionAt: dbCheck.lastSuccessfulConnectionAt,
+          detail: `Storage provider: ${dbCheck.activeStorageProvider} · ${migNote}`,
+          error: dbCheck.error || store.unavailableReason || 'PostgreSQL live connection check failed.',
+          checkedAt: now()
+        };
+      }
       results.pgvector = dbCheck.ok && dbCheck.pgvector
         ? { status: 'HEALTHY', configured: true, latencyMs, detail: 'pgvector extension active', checkedAt: now() }
-        : { status: 'DEGRADED', configured: true, latencyMs, error: 'pgvector extension not enabled in database', checkedAt: now() };
+        : {
+            status: dbCheck.ok ? 'DEGRADED' : 'UNAVAILABLE',
+            configured: hasDatabaseUrl,
+            latencyMs,
+            error: dbCheck.ok ? 'pgvector extension not enabled in database' : (dbCheck.error || 'Database unavailable'),
+            checkedAt: now()
+          };
     } else {
       results.postgres = {
-        status: 'DEGRADED',
-        configured: true,
-        error: 'DATABASE_URL is set, but server fell back to local JSON store on startup.',
+        status: 'UNAVAILABLE',
+        configured: hasDatabaseUrl,
+        activeStorageProvider: 'unavailable',
+        liveConnectionTest: false,
+        migrationStatus: 'failed',
+        migrationVersion: null,
+        lastSuccessfulConnectionAt: null,
+        error: store.unavailableReason || 'PostgreSQL store is not active.',
         checkedAt: now()
       };
       results.pgvector = {
-        status: 'DEGRADED',
-        configured: true,
-        detail: 'Local vector similarity fallback active.',
+        status: 'UNAVAILABLE',
+        configured: hasDatabaseUrl,
+        error: 'Database unavailable.',
         checkedAt: now()
       };
     }
@@ -321,7 +376,61 @@ export function createApiRouter(
     res.json({ integrations: results, timestamp: now() });
   });
 
-  // Block data-mutating/query endpoints cleanly if production DB is unavailable
+  router.get('/auth/session', (req: Request, res: Response) => {
+    const expectedCode = process.env.BOLBAHI_ACCESS_CODE;
+    res.json({
+      authenticated: isRequestWorkspaceAuthenticated(req, expectedCode),
+      authRequired: Boolean(expectedCode)
+    });
+  });
+
+  router.post('/auth/unlock', async (req: Request, res: Response) => {
+    const expectedCode = process.env.BOLBAHI_ACCESS_CODE;
+    const provided = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
+
+    if (expectedCode && !verifyAccessCodeConstantTime(provided, expectedCode)) {
+      return res.status(401).json({
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Invalid BolBahi access code. Please check your workspace code and try again.'
+        }
+      });
+    }
+
+    const sessionToken = signWorkspaceSessionToken(60 * 60 * 24 * 7);
+    const sessionId = `ws_${sessionToken.slice(0, 24)}`;
+    if (!store.isUnavailable && store.saveWorkerSession) {
+      await store
+        .saveWorkerSession({
+          id: sessionId,
+          workerId: extractWorkerId(req),
+          sessionType: 'workspace',
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+        })
+        .catch(() => {});
+    }
+    const isSecure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+    res.cookie(WORKSPACE_SESSION_COOKIE, sessionToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      secure: isSecure
+    });
+    res.json({ unlocked: true, expiresInSeconds: 60 * 60 * 24 * 7 });
+  });
+
+  router.post('/auth/lock', async (req: Request, res: Response) => {
+    const cookies = (req.headers.cookie || '').split(';').find((c) => c.trim().startsWith(`${WORKSPACE_SESSION_COOKIE}=`));
+    const tok = cookies ? cookies.split('=').slice(1).join('=').trim() : '';
+    if (tok && !store.isUnavailable && store.revokeWorkerSession) {
+      await store.revokeWorkerSession(`ws_${decodeURIComponent(tok).slice(0, 24)}`).catch(() => {});
+    }
+    res.clearCookie(WORKSPACE_SESSION_COOKIE, { path: '/' });
+    res.json({ unlocked: false });
+  });
+
+  // Block data-mutating/query endpoints cleanly if configured primary DB is unavailable
   router.use((_req: Request, res: Response, next: NextFunction) => {
     if (store.isUnavailable) {
       return res.status(503).json({
@@ -346,44 +455,6 @@ export function createApiRouter(
     village: z.string().max(100).optional(),
     preferredLanguage: z.enum(['hi', 'kn', 'ta', 'te', 'ml', 'en', 'hinglish']).default('hi'),
     pin: z.string().min(4).max(20)
-  });
-
-  router.get('/auth/session', (req: Request, res: Response) => {
-    const expectedCode = process.env.BOLBAHI_ACCESS_CODE;
-    res.json({
-      authenticated: isRequestWorkspaceAuthenticated(req, expectedCode),
-      authRequired: Boolean(expectedCode)
-    });
-  });
-
-  router.post('/auth/unlock', (req: Request, res: Response) => {
-    const expectedCode = process.env.BOLBAHI_ACCESS_CODE;
-    const provided = typeof req.body?.accessCode === 'string' ? req.body.accessCode.trim() : '';
-
-    if (expectedCode && !verifyAccessCodeConstantTime(provided, expectedCode)) {
-      return res.status(401).json({
-        error: {
-          code: 'UNAUTHORIZED',
-          message: 'Invalid BolBahi access code. Please check your workspace code and try again.'
-        }
-      });
-    }
-
-    const sessionToken = signWorkspaceSessionToken(60 * 60 * 24 * 7);
-    const isSecure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
-    res.cookie(WORKSPACE_SESSION_COOKIE, sessionToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      secure: isSecure
-    });
-    res.json({ unlocked: true, expiresInSeconds: 60 * 60 * 24 * 7 });
-  });
-
-  router.post('/auth/lock', (_req: Request, res: Response) => {
-    res.clearCookie(WORKSPACE_SESSION_COOKIE, { path: '/' });
-    res.json({ unlocked: false });
   });
 
   router.post('/auth/register', async (req: Request, res: Response) => {
@@ -413,6 +484,14 @@ export function createApiRouter(
 
       const publicWorker = toPublicWorker(worker);
       const token = signWorkerToken(publicWorker);
+      if (store.saveWorkerSession) {
+        await store.saveWorkerSession({
+          id: `ws_wrk_${worker.id}_${Date.now()}`,
+          workerId: worker.id,
+          sessionType: 'worker',
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+        });
+      }
       res.status(201).json({ worker: publicWorker, token });
     } catch (err: any) {
       if (err instanceof z.ZodError) {
@@ -437,6 +516,14 @@ export function createApiRouter(
       }
       const publicWorker = toPublicWorker(worker);
       const token = signWorkerToken(publicWorker);
+      if (store.saveWorkerSession) {
+        await store.saveWorkerSession({
+          id: `ws_wrk_${worker.id}_${Date.now()}`,
+          workerId: worker.id,
+          sessionType: 'worker',
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+        });
+      }
       await store.logAudit({ workerId: worker.id, action: 'WORKER_LOGIN', targetId: worker.id });
       res.json({ worker: publicWorker, token });
     } catch (err: any) {
@@ -460,6 +547,52 @@ export function createApiRouter(
     }
     const worker = await store.getWorkerById(payload.sub);
     res.json({ worker: worker ? toPublicWorker(worker) : null });
+  });
+
+  // ==========================================
+  // WORKER PREFERENCES (Persisted in Postgres)
+  // ==========================================
+
+  const preferencesSchema = z.object({
+    language: z.enum(['hi', 'kn', 'ta', 'te', 'ml', 'en']).default('hi'),
+    theme: z.enum(['light', 'dark']).default('light'),
+    minutesPerVisit: z.number().int().min(1).max(60).default(6),
+    roleTemplate: z.enum(['ASHA', 'ANM', 'Anganwadi']).default('ASHA'),
+    soundCues: z.boolean().default(true),
+    hideNamesOnShare: z.boolean().default(true)
+  });
+
+  router.get('/preferences', async (req: Request, res: Response) => {
+    const workerId = extractWorkerId(req);
+    const saved = await store.getWorkerPreferences?.(workerId);
+    res.json({
+      preferences: saved || {
+        workerId,
+        language: 'hi',
+        theme: 'light',
+        minutesPerVisit: 6,
+        roleTemplate: 'ASHA',
+        soundCues: true,
+        hideNamesOnShare: true
+      }
+    });
+  });
+
+  router.put('/preferences', async (req: Request, res: Response) => {
+    try {
+      const workerId = extractWorkerId(req);
+      const parsed = preferencesSchema.parse(req.body || {});
+      const saved = await store.saveWorkerPreferences?.({
+        workerId,
+        ...parsed
+      });
+      res.json({ preferences: saved || { workerId, ...parsed } });
+    } catch (err: any) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid preferences payload', details: err.errors } });
+      }
+      res.status(500).json({ error: { code: 'PREFERENCES_ERROR', message: redactConnectionError(err) } });
+    }
   });
 
   // ==========================================
@@ -1344,7 +1477,7 @@ export function createApiRouter(
       visitsMentioned
     );
 
-    res.json({
+    const payload = {
       date: targetDate,
       visitsMentioned,
       latestSessionId,
@@ -1361,7 +1494,17 @@ export function createApiRouter(
       areaSummary,
       deterministicDailySummary: deterministicSummaryObj.spokenSummaryText,
       records: todayRecords
+    };
+    await store.saveDailySummary?.({
+      workerId,
+      summaryDate: targetDate,
+      summaryJson: {
+        ...payload,
+        records: todayRecords.map((r) => r.id)
+      },
+      source: 'rules'
     });
+    res.json(payload);
   });
 
   router.get('/supervisor/overview', async (req: Request, res: Response) => {
@@ -1750,6 +1893,14 @@ Use concise headings:
         temperature: 0.1
       });
 
+      await store.saveDailySummary?.({
+        workerId,
+        summaryDate: toIstDateString(session.createdAt),
+        summaryJson: rulesSum,
+        aiSummaryText: completion.content,
+        source: 'llm'
+      });
+
       return res.json({
         source: completion.provider,
         aiSummaryMarkdown: completion.content,
@@ -1758,6 +1909,12 @@ Use concise headings:
         message: `AI summary generated by ${completion.provider} (${completion.model})`
       });
     } catch (err: any) {
+      await store.saveDailySummary?.({
+        workerId,
+        summaryDate: toIstDateString(session.createdAt),
+        summaryJson: rulesSum,
+        source: 'rules-fallback'
+      });
       return res.json({
         source: 'rules-fallback',
         summary: rulesSum,

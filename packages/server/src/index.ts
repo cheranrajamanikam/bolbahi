@@ -1,11 +1,14 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'url';
 
-// Load .env from cwd or monorepo root reliably
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+// Load .env from cwd or monorepo root reliably regardless of launch cwd
 for (const candidate of [
   path.resolve(process.cwd(), '.env'),
-  path.resolve(process.cwd(), '../../.env')
+  path.resolve(process.cwd(), '../../.env'),
+  path.resolve(moduleDir, '../../../.env')
 ]) {
   if (fs.existsSync(candidate)) {
     dotenv.config({ path: candidate });
@@ -13,8 +16,7 @@ for (const candidate of [
   }
 }
 
-import { JsonFileDataStore, UnavailableDataStore, IDataStore } from './storage.js';
-import { PostgresDataStore } from './db/postgres-store.js';
+import { resolvePrimaryDataStore } from './db/store-factory.js';
 import { SarvamSTTProvider, MockSTTProvider, STTProvider } from './stt-service.js';
 import { SarvamTTSService } from './tts-service.js';
 import { LLMService } from './llm-service.js';
@@ -25,30 +27,14 @@ import { createApp } from './app.js';
 async function bootstrap() {
   const PORT = parseInt(process.env.PORT || '3000', 10);
   const DATA_DIR = process.env.DATA_DIR || './data';
-  const isProd = process.env.NODE_ENV === 'production';
-  const allowJsonInProd = process.env.ALLOW_JSON_IN_PRODUCTION === 'true';
 
-  let store: IDataStore;
-  if (process.env.DATABASE_URL) {
-    const pgStore = new PostgresDataStore(process.env.DATABASE_URL);
-    try {
-      await pgStore.init();
-      store = pgStore;
-      console.log('🐘 PostgreSQL + pgvector connected and migrated');
-    } catch (err: any) {
-      if (isProd && !allowJsonInProd) {
-        console.error('❌ Production PostgreSQL connection failed (NOT READY):', err.message);
-        store = new UnavailableDataStore(`PostgreSQL connection failed: ${err.message}`);
-      } else {
-        console.error('⚠️ PostgreSQL connection failed, falling back to local JSON store (dev):', err.message);
-        store = new JsonFileDataStore(DATA_DIR);
-      }
-    }
-  } else if (isProd && !allowJsonInProd) {
-    console.error('❌ Production DATABASE_URL is missing (NOT READY).');
-    store = new UnavailableDataStore('DATABASE_URL is not configured in production.');
+  const { store, startupError } = await resolvePrimaryDataStore({ dataDir: DATA_DIR });
+  if (store.isPostgres) {
+    console.log('🐘 PostgreSQL + pgvector connected and migrated');
+  } else if (store.isUnavailable) {
+    console.error('❌ Storage unavailable (fail-loud mode, no JSON fallback):', startupError || store.unavailableReason);
   } else {
-    store = new JsonFileDataStore(DATA_DIR);
+    console.log(`📁 Explicit JSON store active (STORAGE=json -> ${DATA_DIR})`);
   }
 
   const rawSarvamKey = process.env.SARVAM_API_KEY?.trim();
@@ -81,7 +67,15 @@ async function bootstrap() {
 
   app.listen(PORT, () => {
     console.log(`🌿 BolBahi server running on port ${PORT}`);
-    console.log(`📦 Storage: ${store.isPostgres ? 'PostgreSQL + pgvector' : `Local JSON (${DATA_DIR})`}`);
+    console.log(
+      `📦 Storage: ${
+        store.isPostgres
+          ? 'PostgreSQL + pgvector'
+          : store.isUnavailable
+            ? 'UNAVAILABLE (fail-loud; PostgreSQL required)'
+            : `Local JSON (explicit STORAGE=json: ${DATA_DIR})`
+      }`
+    );
     console.log(`🎙️ STT Provider: ${sttProvider.name === 'sarvam' ? 'Sarvam AI (saaras:v3)' : 'Mock STT (dev/test)'}`);
     console.log(`🔊 TTS Provider: ${ttsService.isConfigured() ? 'Sarvam AI (bulbul)' : 'Browser SpeechSynthesis fallback'}`);
     console.log(`🧠 LLM Providers configured: ${llmService.getConfiguredProviders().map((p) => p.provider).join(', ') || 'None (deterministic rules)'}`);
