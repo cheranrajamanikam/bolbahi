@@ -3,6 +3,7 @@ import { Language, translations } from '../i18n';
 import { OdometerNumber } from '../components/OdometerNumber';
 import { VoiceOrb, VoiceOrbState } from '../components/VoiceOrb';
 import {
+  classifyRequestFailure,
   createSession,
   getAssistantGreeting,
   sendAssistantTurn,
@@ -609,8 +610,8 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       setConversationState('ERROR');
       setFailedTranscript(clean);
       const rawMsg = String(err?.message || 'Unknown error');
-      const isOffline = !isOnline || /Failed to fetch|NetworkError|ECONNREFUSED|HTTP 0|offline/i.test(rawMsg);
-      if (isOffline) {
+      const failureKind = classifyRequestFailure(err, isOnline);
+      if (failureKind === 'offline') {
         enqueueOfflineDraft({
           transcript: clean,
           language: selectedLanguage,
@@ -621,9 +622,11 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
         setOfflineDrafts(listOfflineDrafts());
       }
       setErrorMsg(
-        isOffline
+        failureKind === 'offline'
           ? 'Offline or server unreachable. Saved transcript locally in offline draft queue (AI extraction runs when synced online).'
-          : `Could not process conversation: ${rawMsg}. Your transcript is preserved below — tap Retry.`
+          : failureKind === 'db_unavailable'
+            ? `Database unavailable: ${rawMsg}. Start PostgreSQL or set STORAGE=json in .env for local dev. Your transcript is preserved below — tap Retry.`
+            : `Could not process conversation: ${rawMsg}. Your transcript is preserved below — tap Retry.`
       );
     }
   };
@@ -656,7 +659,25 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
     } catch (err: any) {
       setStage('error');
       setFailedTranscript(text);
-      setErrorMsg(`Failed to process debrief: ${err.message}. Your transcript is preserved.`);
+      const rawMsg = String(err?.message || 'Unknown error');
+      const failureKind = classifyRequestFailure(err, isOnline);
+      if (failureKind === 'offline') {
+        enqueueOfflineDraft({
+          transcript: text,
+          language: selectedLanguage,
+          consentGiven,
+          idempotencyKey: submissionIdempKeyRef.current || undefined
+        });
+        submissionIdempKeyRef.current = '';
+        setOfflineDrafts(listOfflineDrafts());
+      }
+      setErrorMsg(
+        failureKind === 'offline'
+          ? 'Offline or server unreachable. Saved transcript locally in offline draft queue (AI extraction runs when synced online).'
+          : failureKind === 'db_unavailable'
+            ? `Database unavailable: ${rawMsg}. Your transcript is preserved.`
+            : `Failed to process debrief: ${rawMsg}. Your transcript is preserved.`
+      );
     }
   };
 
@@ -1134,10 +1155,16 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                 <strong style={{ fontSize: '0.9rem' }}>Offline Draft Queue ({offlineDrafts.length})</strong>
                 <button
                   onClick={async () => {
+                    setErrorMsg(null);
                     setSyncingOffline(true);
                     const res = await syncOfflineDrafts();
-                    setOfflineDrafts(listOfflineDrafts());
+                    const remaining = listOfflineDrafts();
+                    setOfflineDrafts(remaining);
                     setSyncingOffline(false);
+                    if (res.failedCount > 0) {
+                      const firstErr = remaining.find((d) => d.errorMessage)?.errorMessage || 'Sync failed.';
+                      setErrorMsg(`Sync failed for ${res.failedCount} draft(s): ${firstErr}`);
+                    }
                     if (res.lastSessionResult) onSessionReady(res.lastSessionResult);
                   }}
                   disabled={syncingOffline || !isOnline}

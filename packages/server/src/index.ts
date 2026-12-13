@@ -27,14 +27,18 @@ import { createApp } from './app.js';
 async function bootstrap() {
   const PORT = parseInt(process.env.PORT || '3000', 10);
   const DATA_DIR = process.env.DATA_DIR || './data';
+  const resolvedDataDir = path.resolve(DATA_DIR);
 
   const { store, startupError } = await resolvePrimaryDataStore({ dataDir: DATA_DIR });
   if (store.isPostgres) {
     console.log('🐘 PostgreSQL + pgvector connected and migrated');
   } else if (store.isUnavailable) {
     console.error('❌ Storage unavailable (fail-loud mode, no JSON fallback):', startupError || store.unavailableReason);
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn('💡 Local dev without PostgreSQL: set STORAGE=json in .env and restart the server.');
+    }
   } else {
-    console.log(`📁 Explicit JSON store active (STORAGE=json -> ${DATA_DIR})`);
+    console.log(`📁 Explicit JSON store active (STORAGE=json -> ${resolvedDataDir})`);
   }
 
   const rawSarvamKey = process.env.SARVAM_API_KEY?.trim();
@@ -68,12 +72,12 @@ async function bootstrap() {
   app.listen(PORT, () => {
     console.log(`🌿 BolBahi server running on port ${PORT}`);
     console.log(
-      `📦 Storage: ${
+      `📦 Active Storage: ${
         store.isPostgres
-          ? 'PostgreSQL + pgvector'
+          ? 'PostgreSQL + pgvector (connected & migrated)'
           : store.isUnavailable
             ? 'UNAVAILABLE (fail-loud; PostgreSQL required)'
-            : `Local JSON (explicit STORAGE=json: ${DATA_DIR})`
+            : `Local JSON store (explicit STORAGE=json -> ${resolvedDataDir})`
       }`
     );
     console.log(`🎙️ STT Provider: ${sttProvider.name === 'sarvam' ? 'Sarvam AI (saaras:v3)' : 'Mock STT (dev/test)'}`);

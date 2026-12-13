@@ -29,6 +29,26 @@ export class ApiError extends Error {
   }
 }
 
+export type RequestFailureKind = 'offline' | 'db_unavailable' | 'server_error';
+
+export function classifyRequestFailure(err: unknown, browserOnline: boolean): RequestFailureKind {
+  if (!browserOnline) return 'offline';
+  const status = typeof (err as any)?.status === 'number' ? (err as any).status : 0;
+  const code = typeof (err as any)?.code === 'string' ? (err as any).code : '';
+  const msg = String((err as any)?.message || '');
+
+  if (err instanceof ApiError || status > 0) {
+    if (code === 'STORAGE_UNAVAILABLE' || (status === 503 && /storage|database|postgres/i.test(msg))) {
+      return 'db_unavailable';
+    }
+    return 'server_error';
+  }
+  if (/Failed to fetch|NetworkError|Load failed|HTTP 0|browser offline/i.test(msg)) {
+    return 'offline';
+  }
+  return 'server_error';
+}
+
 export function getAccessCode(): string {
   if (typeof localStorage !== 'undefined') {
     return localStorage.getItem('bolbahi_access_code') || memoryCode;

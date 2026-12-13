@@ -364,4 +364,79 @@ describe('Bolbahi Server API Suite', () => {
     expect(getPref.body.preferences.language).toBe('kn');
     expect(getPref.body.preferences.theme).toBe('dark');
   });
+
+  it('13. Stateless speech routes (/api/tts) keep working even when storage is unavailable', async () => {
+    const { UnavailableDataStore } = await import('../src/storage.js');
+    const { SarvamTTSService } = await import('../src/tts-service.js');
+    const downStore = new UnavailableDataStore('PostgreSQL connection/migration failed: connect ECONNREFUSED 127.0.0.1:5432');
+    const downApp = createApp(downStore, new MockSTTProvider(), {
+      ttsService: new SarvamTTSService(undefined, undefined)
+    });
+
+    const ttsRes = await request(downApp)
+      .post('/api/tts')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ text: 'Namaste', languageCode: 'hi-IN' });
+    expect(ttsRes.status).toBe(200);
+    expect(ttsRes.body.provider).toBe('browser-fallback');
+
+    const writeRes = await request(downApp)
+      .post('/api/sessions')
+      .set('x-bolbahi-access-code', accessCode)
+      .send({ consentGiven: true, language: 'en', transcript: 'Visited Sunita.' });
+    expect(writeRes.status).toBe(503);
+    expect(writeRes.body.error.code).toBe('STORAGE_UNAVAILABLE');
+  });
+
+  it('14. SarvamTTSService logs redacted response on 503, retries once with backoff, and falls back visibly to browser speech', async () => {
+    const { SarvamTTSService } = await import('../src/tts-service.js');
+    const origFetch = global.fetch;
+    const origWarn = console.warn;
+    const warnings: string[] = [];
+    let calls = 0;
+
+    console.warn = (...args: any[]) => {
+      warnings.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      // Attempt 1 fails with 503 containing secret, Attempt 2 succeeds
+      global.fetch = (async () => {
+        calls++;
+        if (calls === 1) {
+          return new Response(
+            JSON.stringify({ message: 'Upstream 503 overload for secret_sarvam_key_999' }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({ audios: ['UklGRg=='] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      const ttsRetryOk = new SarvamTTSService('secret_sarvam_key_999', undefined, 5);
+      const okRes = await ttsRetryOk.synthesize({ text: 'Namaste', languageCode: 'hi-IN' });
+      expect(calls).toBe(2);
+      expect(okRes.provider).toBe('sarvam');
+      expect(okRes.audioBase64).toBe('UklGRg==');
+      expect(warnings.some((w) => w.includes('[SarvamTTS] HTTP 503') && w.includes('[REDACTED]'))).toBe(true);
+      expect(warnings.every((w) => !w.includes('secret_sarvam_key_999'))).toBe(true);
+
+      // Both attempts 503 without OpenAI key -> visible browser-fallback
+      calls = 0;
+      global.fetch = (async () => {
+        calls++;
+        return new Response('Service Temporarily Unavailable', { status: 503 });
+      }) as typeof fetch;
+      const ttsFail = new SarvamTTSService('secret_sarvam_key_999', undefined, 5);
+      const fbRes = await ttsFail.synthesize({ text: 'Namaste', languageCode: 'hi-IN' });
+      expect(calls).toBe(2);
+      expect(fbRes.provider).toBe('browser-fallback');
+      expect(fbRes.fallbackReason).toContain('HTTP 503');
+    } finally {
+      global.fetch = origFetch;
+      console.warn = origWarn;
+    }
+  });
 });

@@ -430,6 +430,44 @@ export function createApiRouter(
     res.json({ unlocked: false });
   });
 
+  // ==========================================
+  // STATELESS SPEECH & GREETING ROUTES (work even while DB is unavailable)
+  // ==========================================
+
+  router.post('/transcribe', async (req: Request, res: Response) => {
+    try {
+      const audioBuffer = req.body instanceof Buffer ? req.body : Buffer.from(req.body?.audio || '', 'base64');
+      const mimeType = (req.headers['content-type'] as string) || 'audio/wav';
+      const lang = (req.query.lang as string) || 'hi-IN';
+      const mode = (req.query.mode as string) || undefined;
+
+      const result = await sttProvider.transcribeChunk(audioBuffer, mimeType, lang, mode);
+      res.json(result);
+    } catch (err: any) {
+      res.status(502).json({
+        error: {
+          code: 'TRANSCRIPTION_FAILED',
+          provider: sttProvider.name,
+          message: err.message || 'Speech to text transcription failed'
+        }
+      });
+    }
+  });
+
+  router.post('/tts', async (req: Request, res: Response) => {
+    const { text, languageCode, pace } = req.body || {};
+    if (!text || typeof text !== 'string') {
+      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'text is required' } });
+    }
+    const result = await ttsService.synthesize({ text, languageCode, pace });
+    res.json(result);
+  });
+
+  router.get('/assistant/greeting', (req: Request, res: Response) => {
+    const lang = ((req.query.lang as string) || 'hi') as SupportedLanguage;
+    res.json({ greeting: getGreetingForLanguage(lang), language: lang });
+  });
+
   // Block data-mutating/query endpoints cleanly if configured primary DB is unavailable
   router.use((_req: Request, res: Response, next: NextFunction) => {
     if (store.isUnavailable) {
@@ -596,46 +634,8 @@ export function createApiRouter(
   });
 
   // ==========================================
-  // SPEECH-TO-TEXT & TEXT-TO-SPEECH
-  // ==========================================
-
-  router.post('/transcribe', async (req: Request, res: Response) => {
-    try {
-      const audioBuffer = req.body instanceof Buffer ? req.body : Buffer.from(req.body?.audio || '', 'base64');
-      const mimeType = (req.headers['content-type'] as string) || 'audio/wav';
-      const lang = (req.query.lang as string) || 'hi-IN';
-      const mode = (req.query.mode as string) || undefined;
-
-      const result = await sttProvider.transcribeChunk(audioBuffer, mimeType, lang, mode);
-      res.json(result);
-    } catch (err: any) {
-      res.status(502).json({
-        error: {
-          code: 'TRANSCRIPTION_FAILED',
-          provider: sttProvider.name,
-          message: err.message || 'Speech to text transcription failed'
-        }
-      });
-    }
-  });
-
-  router.post('/tts', async (req: Request, res: Response) => {
-    const { text, languageCode, pace } = req.body || {};
-    if (!text || typeof text !== 'string') {
-      return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'text is required' } });
-    }
-    const result = await ttsService.synthesize({ text, languageCode, pace });
-    res.json(result);
-  });
-
-  // ==========================================
   // CONVERSATIONAL ASSISTANT
   // ==========================================
-
-  router.get('/assistant/greeting', (req: Request, res: Response) => {
-    const lang = ((req.query.lang as string) || 'hi') as SupportedLanguage;
-    res.json({ greeting: getGreetingForLanguage(lang), language: lang });
-  });
 
   router.post('/assistant/turn', async (req: Request, res: Response) => {
     try {

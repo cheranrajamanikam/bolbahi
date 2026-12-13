@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { getTranslation, NATIVE_LANGUAGES, translations } from '../src/i18n';
-import { getAccessCode, setAccessCode, getExportCsvUrl } from '../src/api';
+import { getAccessCode, setAccessCode, getExportCsvUrl, ApiError, classifyRequestFailure } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
 import { encodePcm16Wav } from '../src/audioEncoder';
@@ -166,5 +166,17 @@ describe('Web App Test Suite', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('13. classifyRequestFailure distinguishes DB unavailable from genuine network offline', () => {
+    expect(
+      classifyRequestFailure(
+        new ApiError('PostgreSQL connection/migration failed: connect ECONNREFUSED 127.0.0.1:5432', 503, 'STORAGE_UNAVAILABLE'),
+        true
+      )
+    ).toBe('db_unavailable');
+    expect(classifyRequestFailure(new TypeError('Failed to fetch'), true)).toBe('offline');
+    expect(classifyRequestFailure(new ApiError('Bad request', 400), false)).toBe('offline');
+    expect(classifyRequestFailure(new ApiError('Invalid input', 400, 'INVALID_INPUT'), true)).toBe('server_error');
   });
 });

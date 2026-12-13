@@ -164,7 +164,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     areaSummary?: Array<{ area: string; totalCount: number; confirmedCount: number }>;
     deterministicDailySummary?: string;
   } | null>(null);
-  const [readinessState, setReadinessState] = useState<'checking' | 'ready' | 'offline'>(
+  const [readinessState, setReadinessState] = useState<'checking' | 'ready' | 'db_unavailable' | 'offline'>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'checking'
   );
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -202,7 +202,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       .then((res) => {
         const db = res.integrations.postgres?.status;
         const backendOk = res.integrations.backend?.status !== 'UNAVAILABLE';
-        setReadinessState(backendOk && db !== 'UNAVAILABLE' ? 'ready' : 'offline');
+        if (!backendOk) {
+          setReadinessState('offline');
+        } else if (db === 'UNAVAILABLE') {
+          setReadinessState('db_unavailable');
+        } else {
+          setReadinessState('ready');
+        }
       })
       .catch(() => setReadinessState('offline'));
   };
@@ -351,9 +357,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const todayMonth = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
   const greeting = getTimeGreeting();
   const statusDotColor =
-    readinessState === 'ready' ? '#22c55e' : readinessState === 'offline' ? '#ef4444' : '#f59e0b';
+    readinessState === 'ready'
+      ? '#22c55e'
+      : readinessState === 'db_unavailable' || readinessState === 'offline'
+        ? '#ef4444'
+        : '#f59e0b';
   const statusText =
-    readinessState === 'ready' ? 'Ready' : readinessState === 'offline' ? 'Offline' : 'Checking...';
+    readinessState === 'ready'
+      ? 'Ready'
+      : readinessState === 'db_unavailable'
+        ? 'Database unavailable'
+        : readinessState === 'offline'
+          ? 'Offline'
+          : 'Checking...';
 
   return (
     <div className="page-container" style={{ maxWidth: 1100, margin: '0 auto' }}>

@@ -5,7 +5,7 @@
  */
 
 import { SupportedLanguage } from '@bolbahi/core';
-import { createSession } from './api';
+import { classifyRequestFailure, createSession } from './api';
 
 export interface OfflineDraftItem {
   id: string;
@@ -102,10 +102,15 @@ export async function syncOfflineDrafts(): Promise<{
       lastSessionResult = res;
     } catch (err: any) {
       const msg = String(err?.message || 'Sync failed');
+      const failureKind = classifyRequestFailure(err, typeof navigator !== 'undefined' ? navigator.onLine : true);
       const isConflict = /409|400|consent/i.test(msg);
+      const formattedMsg =
+        failureKind === 'db_unavailable'
+          ? (msg.toLowerCase().includes('database unavailable') ? msg : `Database unavailable: ${msg}`)
+          : msg;
       updateOfflineDraft(draft.id, {
         syncStatus: isConflict ? 'conflict' : 'failed',
-        errorMessage: msg
+        errorMessage: formattedMsg
       });
       failedCount++;
     }

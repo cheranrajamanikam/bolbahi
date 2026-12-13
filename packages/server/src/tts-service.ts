@@ -21,18 +21,38 @@ function sanitizeOptionalKey(key?: string): string | undefined {
   return trimmed;
 }
 
+export function redactTtsError(raw: unknown, secrets: Array<string | undefined> = []): string {
+  let msg = raw instanceof Error ? raw.message : String(raw || '');
+  for (const s of secrets) {
+    if (s && s.length >= 6) {
+      msg = msg.split(s).join('[REDACTED]');
+    }
+  }
+  msg = msg
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/sk-[A-Za-z0-9_-]{10,}/g, '[REDACTED]')
+    .replace(/(api-subscription-key["'\s:=]+)[^\s"',}]+/gi, '$1[REDACTED]');
+  return msg.slice(0, 350);
+}
+
+function delayMs(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
 export class SarvamTTSService {
   private apiKey?: string;
   private openAiApiKey?: string;
   private model: string;
   private speaker: string;
+  private retryDelayMs: number;
   private endpoint = 'https://api.sarvam.ai/text-to-speech';
 
-  constructor(apiKey?: string, openAiApiKey?: string) {
+  constructor(apiKey?: string, openAiApiKey?: string, retryDelayMs = 600) {
     this.apiKey = sanitizeOptionalKey(apiKey);
     this.openAiApiKey = sanitizeOptionalKey(openAiApiKey);
     this.model = process.env.SARVAM_TTS_MODEL || 'bulbul:v3';
     this.speaker = process.env.SARVAM_TTS_SPEAKER || 'ritu';
+    this.retryDelayMs = Math.max(0, retryDelayMs);
   }
 
   public isConfigured(): boolean {
@@ -119,53 +139,66 @@ export class SarvamTTSService {
       return this.synthesizeWithOpenAi(cleanText, pace, 'Sarvam API key is not configured.');
     }
 
-    try {
-      const res = await fetch(this.endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'api-subscription-key': this.apiKey
-        },
-        body: JSON.stringify({
-          text: cleanText,
-          target_language_code: languageCode,
-          language_code: languageCode,
-          model: this.model,
-          speaker: this.speaker,
-          pace,
-          speech_sample_rate: 22050,
-          output_audio_codec: 'wav'
-        }),
-        signal: AbortSignal.timeout(12000)
-      });
+    const requestBody = JSON.stringify({
+      text: cleanText,
+      target_language_code: languageCode,
+      language_code: languageCode,
+      model: this.model,
+      speaker: this.speaker,
+      pace,
+      speech_sample_rate: 22050,
+      output_audio_codec: 'wav'
+    });
 
-      if (!res.ok) {
-        const errText = await res.text();
-        return this.synthesizeWithOpenAi(
-          cleanText,
-          pace,
-          `Sarvam TTS HTTP ${res.status}: ${errText.slice(0, 120)}`
-        );
+    let lastFailure = 'Sarvam TTS request failed.';
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await fetch(this.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'api-subscription-key': this.apiKey
+          },
+          body: requestBody,
+          signal: AbortSignal.timeout(12000)
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          const redactedBody = redactTtsError(errText, [this.apiKey, this.openAiApiKey]);
+          lastFailure = `Sarvam TTS HTTP ${res.status}: ${redactedBody.slice(0, 120)}`;
+          console.warn(`[SarvamTTS] HTTP ${res.status} (attempt ${attempt}/2): ${redactedBody || '(empty body)'}`);
+          if (attempt === 1 && (res.status >= 500 || res.status === 429)) {
+            await delayMs(this.retryDelayMs);
+            continue;
+          }
+          break;
+        }
+
+        const data = (await res.json()) as any;
+        const audioBase64 = Array.isArray(data.audios) ? data.audios[0] : data.audio;
+        if (!audioBase64) {
+          lastFailure = 'Sarvam TTS returned no audio payload.';
+          break;
+        }
+
+        return {
+          audioBase64,
+          mimeType: 'audio/wav',
+          provider: 'sarvam',
+          model: this.model
+        };
+      } catch (err: any) {
+        const redactedMsg = redactTtsError(err?.message || 'Sarvam TTS request failed.', [this.apiKey, this.openAiApiKey]);
+        lastFailure = redactedMsg;
+        console.warn(`[SarvamTTS] Request error (attempt ${attempt}/2): ${redactedMsg}`);
+        if (attempt === 1) {
+          await delayMs(this.retryDelayMs);
+          continue;
+        }
       }
-
-      const data = (await res.json()) as any;
-      const audioBase64 = Array.isArray(data.audios) ? data.audios[0] : data.audio;
-      if (!audioBase64) {
-        return this.synthesizeWithOpenAi(cleanText, pace, 'Sarvam TTS returned no audio payload.');
-      }
-
-      return {
-        audioBase64,
-        mimeType: 'audio/wav',
-        provider: 'sarvam',
-        model: this.model
-      };
-    } catch (err: any) {
-      return this.synthesizeWithOpenAi(
-        cleanText,
-        pace,
-        err.message || 'Sarvam TTS request failed.'
-      );
     }
+
+    return this.synthesizeWithOpenAi(cleanText, pace, lastFailure);
   }
 }
