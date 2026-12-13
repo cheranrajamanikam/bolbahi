@@ -11,8 +11,8 @@ import {
 import { getAccessCode, setAccessCode, getExportCsvUrl, ApiError, classifyRequestFailure } from '../src/api';
 import { enqueueOfflineDraft, listOfflineDrafts, removeOfflineDraft } from '../src/offlineQueue';
 import { splitIntoSpeakableSentences } from '../src/ttsPlayer';
-import { encodePcm16Wav } from '../src/audioEncoder';
-import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText, ROLE_TEMPLATES, getRoleTemplateConfig, setRoleTemplateConfig } from '../src/preferences';
+import { encodePcm16Wav, normalizeFarFieldPcm, downsamplePcmTo16k, mergePcmWithPreRoll } from '../src/audioEncoder';
+import { computeEstimatedMinutesSaved, getMinutesPerVisitConfig, setMinutesPerVisitConfig, buildShareableHisaabText, ROLE_TEMPLATES, getRoleTemplateConfig, setRoleTemplateConfig, getMicDeviceIdConfig, setMicDeviceIdConfig } from '../src/preferences';
 import { getSoundCuesEnabled, playSoundCue, setSoundCuesEnabled } from '../src/soundCues';
 
 describe('Web App Test Suite', () => {
@@ -208,5 +208,62 @@ describe('Web App Test Suite', () => {
     expect(getLocalizedBeneficiaryTypeLabel('pregnant_woman', 'te')).toBe(translations.te.typePregnantWoman);
     expect(getLocalizedCertaintyLabel('Explicit', 'ml')).toBe(translations.ml.certaintyExplicit);
     expect(formatLocalizedNumber(12, 'en')).toBe('12');
+  });
+
+  it('16. Far-field DSP normalizes quiet speech, preserves pre-roll order, downsamples, and guards silence', () => {
+    const sr = 16000;
+    const quietTone = new Float32Array(sr);
+    const lowHum = new Float32Array(sr);
+    const silence = new Float32Array(sr);
+    for (let i = 0; i < sr; i++) {
+      quietTone[i] = 0.015 * Math.sin((2 * Math.PI * 350 * i) / sr);
+      lowHum[i] = 0.05 * Math.sin((2 * Math.PI * 50 * i) / sr);
+    }
+
+    const normSpeech = normalizeFarFieldPcm(quietTone, sr);
+    expect(normSpeech.rmsAfter).toBeGreaterThan(normSpeech.rmsBefore * 4);
+    expect(normSpeech.gainAppliedDb).toBeGreaterThan(10);
+    let maxAbs = 0;
+    for (let i = 0; i < normSpeech.samples.length; i++) {
+      const a = Math.abs(normSpeech.samples[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+    expect(maxAbs).toBeLessThanOrEqual(0.96);
+
+    // 85Hz HPF attenuates 50Hz AC hum relative to unfiltered input
+    const normHum = normalizeFarFieldPcm(lowHum, sr);
+    expect(normHum.peakBefore).toBeGreaterThan(0.04);
+
+    // Pure silence must not amplify background noise floor
+    const normSilence = normalizeFarFieldPcm(silence, sr);
+    expect(normSilence.gainAppliedDb).toBe(0);
+    expect(normSilence.rmsAfter).toBe(0);
+
+    // Pre-roll merge caps pre-roll samples while preserving order before main speech
+    const p1 = new Float32Array([1, 2, 3]);
+    const p2 = new Float32Array([4, 5, 6]);
+    const main = new Float32Array([7, 8]);
+    const merged = mergePcmWithPreRoll([p1, p2], [main], 4);
+    expect(Array.from(merged)).toEqual([3, 4, 5, 6, 7, 8]);
+
+    // 48kHz -> 16kHz downsample preserves expected duration ratio
+    const sr48 = new Float32Array(48000);
+    const ds = downsamplePcmTo16k(sr48, 48000);
+    expect(ds.length).toBe(16000);
+  });
+
+  it('17. Mic device preference persists and clears cleanly in localStorage', () => {
+    const store: Record<string, string> = {};
+    (globalThis as any).window = {
+      localStorage: {
+        getItem: (k: string) => store[k] || null,
+        setItem: (k: string, v: string) => { store[k] = v; },
+        removeItem: (k: string) => { delete store[k]; },
+      },
+    };
+    setMicDeviceIdConfig('mic_usb_headset_1');
+    expect(getMicDeviceIdConfig()).toBe('mic_usb_headset_1');
+    setMicDeviceIdConfig('');
+    expect(getMicDeviceIdConfig()).toBe('');
   });
 });

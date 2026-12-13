@@ -20,7 +20,8 @@ import {
   stopQueuedSpeech,
   unlockBrowserAudio
 } from '../ttsPlayer';
-import { blobToMono16kWav } from '../audioEncoder';
+import { blobToMono16kWav, downsamplePcmTo16k, encodePcm16Wav, mergePcmWithPreRoll, normalizeFarFieldPcm } from '../audioEncoder';
+import { getMicDeviceIdConfig } from '../preferences';
 import { getSoundCuesEnabled, playSoundCue, setSoundCuesEnabled } from '../soundCues';
 import {
   enqueueOfflineDraft,
@@ -132,6 +133,7 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const [isPaused, setIsPaused] = useState(false);
   const [recordDuration, setRecordDuration] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [lowMicWarning, setLowMicWarning] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [failedTranscript, setFailedTranscript] = useState<string | null>(null);
   const [sttBadge, setSttBadge] = useState<string>(t.statusReady);
@@ -181,6 +183,16 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const processorNodeRef = useRef<ScriptProcessorNode | null>(null);
+  const pcmSampleRateRef = useRef<number>(16000);
+  const preRollChunksRef = useRef<Float32Array[]>([]);
+  const capturedPcmChunksRef = useRef<Float32Array[]>([]);
+  const isCaptureActiveRef = useRef<boolean>(false);
+  const isPausedRef = useRef<boolean>(false);
+  const lowLevelSinceRef = useRef<number | null>(null);
+  const speechDetectedMsRef = useRef<number>(0);
+  const lastSpeechAtRef = useRef<number>(0);
+  const meterLastTickRef = useRef<number>(0);
   const speechRecognitionRef = useRef<any>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const isSpeakingRef = useRef<boolean>(false);
@@ -271,6 +283,12 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
   const getBcp47 = (l: SupportedLanguage) => LANG_OPTIONS.find((o) => o.code === l)?.bcp47 || 'hi-IN';
 
   const stopMediaTracks = () => {
+    isCaptureActiveRef.current = false;
+    if (processorNodeRef.current) {
+      try { processorNodeRef.current.disconnect(); } catch {}
+      processorNodeRef.current.onaudioprocess = null;
+      processorNodeRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -361,20 +379,104 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
     sarvamTranscriptRef.current = '';
     cancelledRef.current = false;
     mediaChunksRef.current = [];
+    preRollChunksRef.current = [];
+    capturedPcmChunksRef.current = [];
+    isCaptureActiveRef.current = false;
+    isPausedRef.current = false;
+    lowLevelSinceRef.current = null;
+    speechDetectedMsRef.current = 0;
+    lastSpeechAtRef.current = performance.now();
+    meterLastTickRef.current = performance.now();
     pendingTranscriptionsRef.current = [];
+    setLowMicWarning(false);
     setRecordDuration(0);
     setIsPaused(false);
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const selectedDeviceId = getMicDeviceIdConfig();
+      const baseAudioConstraints: MediaTrackConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      };
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: selectedDeviceId
+            ? { ...baseAudioConstraints, deviceId: { exact: selectedDeviceId } }
+            : baseAudioConstraints,
+        });
+      } catch (deviceErr: any) {
+        if (selectedDeviceId && (deviceErr?.name === 'OverconstrainedError' || deviceErr?.name === 'NotFoundError')) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudioConstraints });
+        } else {
+          throw deviceErr;
+        }
+      }
       streamRef.current = stream;
 
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       audioContextRef.current = audioCtx;
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume().catch(() => {});
+      }
+      pcmSampleRateRef.current = audioCtx.sampleRate || 16000;
+
+      // Far-field front-end chain: 85Hz rumble cut -> pre-gain -> dynamics compressor -> analyser + PCM ring
+      const source = audioCtx.createMediaStreamSource(stream);
+      const highpass = audioCtx.createBiquadFilter();
+      highpass.type = 'highpass';
+      highpass.frequency.value = 85;
+      const preGain = audioCtx.createGain();
+      preGain.gain.value = 1.6;
+      const compressor = audioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -28;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.15;
+
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
-      const source = audioCtx.createMediaStreamSource(stream);
-      source.connect(analyser);
+      source.connect(highpass);
+      highpass.connect(preGain);
+      preGain.connect(compressor);
+      compressor.connect(analyser);
+
+      // Capture ~500ms pre-roll before recording starts so opening syllables are not clipped
+      const maxPreRollSamples = Math.round(pcmSampleRateRef.current * 0.5);
+      if (typeof audioCtx.createScriptProcessor === 'function') {
+        const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+        const silentGain = audioCtx.createGain();
+        silentGain.gain.value = 0;
+        compressor.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(audioCtx.destination);
+        processorNodeRef.current = processor;
+
+        processor.onaudioprocess = (event) => {
+          if (isPausedRef.current) return;
+          const channel = event.inputBuffer.getChannelData(0);
+          const copy = new Float32Array(channel.length);
+          copy.set(channel);
+          if (!isCaptureActiveRef.current) {
+            preRollChunksRef.current.push(copy);
+            let total = preRollChunksRef.current.reduce((acc, c) => acc + c.length, 0);
+            while (total > maxPreRollSamples && preRollChunksRef.current.length > 1) {
+              const dropped = preRollChunksRef.current.shift()!;
+              total -= dropped.length;
+            }
+          } else {
+            capturedPcmChunksRef.current.push(copy);
+          }
+        };
+      }
+
+      const MIN_SPEECH_MS = 1200;
+      const SILENCE_WINDOW_MS = 4500;
+      const LOW_MIC_FLOOR = 12;
+      const SPEECH_ACTIVE_FLOOR = 6;
 
       const updateMeter = () => {
         if (!streamRef.current) return;
@@ -382,7 +484,29 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
         analyser.getByteFrequencyData(dataArray);
         let sum = 0;
         for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-        setAudioLevel(Math.min(100, Math.round((sum / dataArray.length / 128) * 100)));
+        const level = Math.min(100, Math.round((sum / dataArray.length / 128) * 100));
+        setAudioLevel(level);
+
+        const now = performance.now();
+        const dt = Math.max(0, now - meterLastTickRef.current);
+        meterLastTickRef.current = now;
+
+        if (!isPausedRef.current) {
+          if (level >= SPEECH_ACTIVE_FLOOR) {
+            speechDetectedMsRef.current += dt;
+            lastSpeechAtRef.current = now;
+          }
+
+          if (level < LOW_MIC_FLOOR) {
+            if (lowLevelSinceRef.current === null) lowLevelSinceRef.current = now;
+            if (now - lowLevelSinceRef.current >= 2500) {
+              setLowMicWarning(true);
+            }
+          } else {
+            lowLevelSinceRef.current = null;
+            if (level >= 18) setLowMicWarning(false);
+          }
+        }
         requestAnimationFrame(updateMeter);
       };
       requestAnimationFrame(updateMeter);
@@ -408,10 +532,27 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
           }
         };
         recognition.onerror = () => {};
+        recognition.onend = () => {
+          const withinTolerance =
+            speechDetectedMsRef.current < MIN_SPEECH_MS || performance.now() - lastSpeechAtRef.current < SILENCE_WINDOW_MS;
+          if (
+            withinTolerance &&
+            speechRecognitionRef.current === recognition &&
+            streamRef.current &&
+            !cancelledRef.current &&
+            !isPausedRef.current &&
+            !isSpeakingRef.current
+          ) {
+            try { recognition.start(); } catch {}
+          }
+        };
         recognition.start();
         speechRecognitionRef.current = recognition;
       }
 
+      // Brief pre-roll warm-up so opening words sit in preRollChunksRef before MediaRecorder starts
+      await new Promise((r) => setTimeout(r, 180));
+      isCaptureActiveRef.current = true;
       const recorder = new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       recorder.ondataavailable = (e) => {
@@ -437,20 +578,28 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
     if (!mediaRecorderRef.current) return;
     if (isPaused) {
       if (mediaRecorderRef.current.state === 'paused') mediaRecorderRef.current.resume();
+      isPausedRef.current = false;
       setIsPaused(false);
     } else {
       if (mediaRecorderRef.current.state === 'recording') mediaRecorderRef.current.pause();
+      isPausedRef.current = true;
       setIsPaused(true);
     }
   };
 
   const cancelRecording = () => {
     cancelledRef.current = true;
+    isPausedRef.current = false;
     setIsRecording(false);
     setIsPaused(false);
+    setLowMicWarning(false);
+    preRollChunksRef.current = [];
+    capturedPcmChunksRef.current = [];
     if (timerRef.current) clearInterval(timerRef.current);
     if (speechRecognitionRef.current) {
-      try { speechRecognitionRef.current.stop(); } catch {}
+      const rec = speechRecognitionRef.current;
+      speechRecognitionRef.current = null;
+      try { rec.stop(); } catch {}
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try { mediaRecorderRef.current.stop(); } catch {}
@@ -471,7 +620,9 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
     if (timerRef.current) clearInterval(timerRef.current);
 
     if (speechRecognitionRef.current) {
-      try { speechRecognitionRef.current.stop(); } catch {}
+      const rec = speechRecognitionRef.current;
+      speechRecognitionRef.current = null;
+      try { rec.stop(); } catch {}
     }
 
     // Wait for MediaRecorder stop -> assemble full audio container -> transcode to clean 16kHz PCM WAV -> Sarvam STT
@@ -486,10 +637,34 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
       });
     }
     let sttErrMsg: string | null = null;
-    if (!cancelledRef.current && mediaChunksRef.current.length > 0) {
-      const assembled = new Blob(mediaChunksRef.current, { type: recMime });
-      mediaChunksRef.current = [];
-      const wavOrAudio = await blobToMono16kWav(assembled);
+    const hasPcmCapture = capturedPcmChunksRef.current.length > 0;
+    if (!cancelledRef.current && (hasPcmCapture || mediaChunksRef.current.length > 0)) {
+      let wavOrAudio: Blob;
+      if (hasPcmCapture) {
+        const merged = mergePcmWithPreRoll(
+          preRollChunksRef.current,
+          capturedPcmChunksRef.current,
+          Math.round(pcmSampleRateRef.current * 0.5)
+        );
+        const downsampled = downsamplePcmTo16k(merged, pcmSampleRateRef.current);
+        const normalized = normalizeFarFieldPcm(downsampled, 16000);
+        // If captured PCM contains near-zero signal while MediaRecorder has chunks, fall back to blob decode
+        if (normalized.peakBefore > 0.0005 || mediaChunksRef.current.length === 0) {
+          wavOrAudio = new Blob([encodePcm16Wav(normalized.samples, 16000)], { type: 'audio/wav' });
+          mediaChunksRef.current = [];
+        } else {
+          const assembled = new Blob(mediaChunksRef.current, { type: recMime });
+          mediaChunksRef.current = [];
+          wavOrAudio = await blobToMono16kWav(assembled);
+        }
+      } else {
+        const assembled = new Blob(mediaChunksRef.current, { type: recMime });
+        mediaChunksRef.current = [];
+        wavOrAudio = await blobToMono16kWav(assembled);
+      }
+      preRollChunksRef.current = [];
+      capturedPcmChunksRef.current = [];
+      setLowMicWarning(false);
       try {
         const mode = selectedLanguage === 'hinglish' ? 'codemix' : 'transcribe';
         const res = await transcribeChunk(wavOrAudio, getBcp47(selectedLanguage), mode);
@@ -1089,6 +1264,43 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
                         ))}
                       </div>
                     </div>
+                    <div
+                      data-testid="mic-level-meter"
+                      role="meter"
+                      aria-label={t.micLevelLabel}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={audioLevel}
+                      style={{
+                        width: '100%',
+                        maxWidth: 240,
+                        height: 6,
+                        borderRadius: 999,
+                        background: 'var(--border)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.max(4, audioLevel)}%`,
+                          height: '100%',
+                          background: lowMicWarning ? 'var(--warning)' : 'var(--primary)',
+                          transition: 'width 100ms linear',
+                        }}
+                      />
+                    </div>
+                    {lowMicWarning && (
+                      <div
+                        data-testid="low-mic-hint"
+                        style={{
+                          fontSize: '0.76rem',
+                          color: 'var(--warning)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {t.lowMicHint}
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={togglePause} className="btn-secondary" style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}>
                         {isPaused ? <Play size={14} /> : <Pause size={14} />}
