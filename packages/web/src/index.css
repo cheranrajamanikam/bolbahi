@@ -1170,79 +1170,126 @@ body {
 }
 
 /* ==========================================
-   14. VOICE ORB (3D + 2D FALLBACK)
+   14. LIVE ANIMATED VOICE MASCOT (SVG/CSS)
    ========================================== */
-.voice-orb-shell {
+.mascot-container {
   position: relative;
   flex-shrink: 0;
-  border-radius: 50%;
-  display: flex;
+  display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  overflow: visible;
+  gap: 6px;
   pointer-events: none;
 }
 
-.voice-orb-2d {
+.mascot-stage {
   position: relative;
-  width: 82%;
-  height: 82%;
-  border-radius: 50%;
-  background: radial-gradient(circle at 32% 28%, #FCE8D5 0%, #F18B5E 34%, #E2573F 68%, #9A2E1E 100%);
-  box-shadow:
-    0 12px 26px -8px rgba(201, 66, 43, 0.5),
-    inset 0 2px 8px rgba(255, 245, 232, 0.65),
-    inset 0 -8px 14px rgba(110, 26, 16, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transition: transform 0.14s ease-out;
   will-change: transform;
 }
 
-.voice-orb-2d__core {
+.mascot-ripple {
   position: absolute;
-  inset: 14%;
+  inset: -4px;
   border-radius: 50%;
-  background: radial-gradient(circle at 42% 38%, rgba(255, 244, 230, 0.52), rgba(226, 87, 63, 0.15) 62%, transparent 100%);
-  filter: blur(2px);
+  border: 2px solid rgba(226, 87, 63, 0.52);
+  background: radial-gradient(circle, rgba(251, 231, 211, 0.18) 0%, transparent 72%);
+  transition: transform 0.08s linear, opacity 0.08s linear;
+  pointer-events: none;
 }
 
-.voice-orb-2d__sheen {
-  position: absolute;
-  top: 12%;
-  left: 18%;
-  width: 34%;
-  height: 22%;
-  border-radius: 50%;
-  background: rgba(255, 248, 238, 0.55);
-  transform: rotate(-24deg);
-  filter: blur(2px);
+.mascot-ripple--outer {
+  inset: -10px;
+  border-color: rgba(251, 231, 211, 0.55);
 }
 
-.voice-orb-2d--idle:not(.voice-orb-2d--reduced) {
-  animation: bolbahiOrbBreathe 3.6s ease-in-out infinite;
+.mascot-face {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 8px 18px rgba(176, 58, 37, 0.35));
+  will-change: transform;
 }
 
-.voice-orb-2d--processing:not(.voice-orb-2d--reduced) {
-  animation: bolbahiOrbSwirl 1.5s linear infinite;
+.mascot-face--idle:not(.mascot-face--reduced) {
+  animation: mascotBreathe 3.6s ease-in-out infinite;
 }
 
-.voice-orb-2d--speaking:not(.voice-orb-2d--reduced) {
-  animation: bolbahiOrbSpeak 1.15s ease-in-out infinite;
+.mascot-face--processing:not(.mascot-face--reduced) {
+  animation: mascotThink 1.9s ease-in-out infinite;
 }
 
-@keyframes bolbahiOrbBreathe {
-  0%, 100% { transform: scale(0.97); }
-  50% { transform: scale(1.04); }
+.mascot-face--error:not(.mascot-face--reduced) {
+  animation: mascotShake 0.38s ease-in-out 2;
 }
 
-@keyframes bolbahiOrbSwirl {
-  0% { transform: rotate(0deg) scale(1.02); }
-  50% { transform: rotate(180deg) scale(1.06); }
-  100% { transform: rotate(360deg) scale(1.02); }
+.mascot-mouth--speaking {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascotTalk 0.28s ease-in-out infinite alternate;
 }
 
-@keyframes bolbahiOrbSpeak {
-  0%, 100% { transform: scale(1); box-shadow: 0 10px 24px -6px rgba(226, 87, 63, 0.55), 0 0 0 0 rgba(226, 87, 63, 0.35); }
-  50% { transform: scale(1.09); box-shadow: 0 14px 30px -6px rgba(226, 87, 63, 0.65), 0 0 0 10px rgba(226, 87, 63, 0); }
+.mascot-status-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.mascot-status-pill--listening {
+  border-color: rgba(226, 87, 63, 0.55);
+  color: #B03A25;
+}
+
+[data-theme="dark"] .mascot-status-pill--listening {
+  color: #FCA58E;
+}
+
+.mascot-status-pill--speaking {
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+}
+
+[data-theme="dark"] .mascot-status-pill--speaking {
+  color: #6EE7B7;
+}
+
+.mascot-status-pill--error {
+  border-color: rgba(220, 38, 38, 0.55);
+  color: #DC2626;
+}
+
+[data-theme="dark"] .mascot-status-pill--error {
+  color: #FCA5A5;
+}
+
+@keyframes mascotBreathe {
+  0%, 100% { transform: translateY(0px) scale(0.98); }
+  50% { transform: translateY(-2px) scale(1.03); }
+}
+
+@keyframes mascotThink {
+  0%, 100% { transform: rotate(-4deg) translateY(0px); }
+  50% { transform: rotate(4deg) translateY(-2px); }
+}
+
+@keyframes mascotTalk {
+  0% { transform: scaleY(0.45) scaleX(1.05); }
+  100% { transform: scaleY(1.22) scaleX(0.92); }
+}
+
+@keyframes mascotShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px) rotate(-3deg); }
+  75% { transform: translateX(5px) rotate(3deg); }
 }
 
 /* ==========================================
@@ -1306,8 +1353,14 @@ body {
   }
   .mic-hero-btn::after,
   .reminder-slide-in,
-  .gentle-shake-error {
+  .gentle-shake-error,
+  .mascot-face,
+  .mascot-mouth--speaking {
     animation: none !important;
+  }
+  .mascot-stage,
+  .mascot-ripple {
+    transition: none !important;
   }
   .btn-primary, .btn-secondary, .btn-blue, .btn-ghost, button, input[type="checkbox"] {
     transition: none !important;

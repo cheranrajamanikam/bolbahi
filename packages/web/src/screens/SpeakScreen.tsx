@@ -985,13 +985,15 @@ export const SpeakScreen: React.FC<SpeakScreenProps> = ({ lang, onLanguageChange
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               {(() => {
                 const orbState: VoiceOrbState =
-                  isRecording && !isPaused
-                    ? 'listening'
-                    : isSpeaking
-                      ? 'speaking'
-                      : isBusy || stage === 'checking' || stage === 'greeting'
-                        ? 'processing'
-                        : 'idle';
+                  stage === 'error'
+                    ? 'error'
+                    : isRecording && !isPaused
+                      ? 'listening'
+                      : isSpeaking
+                        ? 'speaking'
+                        : isBusy || stage === 'checking' || stage === 'greeting'
+                          ? 'processing'
+                          : 'idle';
                 return <VoiceOrb state={orbState} audioLevel={audioLevel} size={88} />;
               })()}
               {!isRecording ? (

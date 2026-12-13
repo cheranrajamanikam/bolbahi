@@ -180,4 +180,15 @@ describe('Web App Test Suite', () => {
     expect(classifyRequestFailure(new ApiError('Invalid input', 400, 'INVALID_INPUT'), true)).toBe('server_error');
     expect(classifyRequestFailure(new ApiError('Request timed out — please tap Retry.', 408, 'REQUEST_TIMEOUT'), true)).toBe('server_error');
   });
+
+  it('14. Mascot provides explicit text status labels for every voice state', async () => {
+    const { MASCOT_STATUS_LABELS } = await import('../src/components/VoiceOrb');
+    expect(MASCOT_STATUS_LABELS).toEqual({
+      idle: 'Ready',
+      listening: 'Listening',
+      processing: 'Thinking',
+      speaking: 'Speaking',
+      error: 'Needs retry'
+    });
+  });
 });
