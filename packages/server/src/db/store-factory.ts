@@ -6,6 +6,14 @@ export interface ResolveStoreOptions {
   storageMode?: string;
   dataDir?: string;
   nodeEnv?: string;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
+}
+
+const DEFAULT_RETRY_DELAYS_MS = [500, 1000, 2000, 3000];
+
+function waitMs(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
 export async function resolvePrimaryDataStore(opts?: ResolveStoreOptions): Promise<{
@@ -29,22 +37,42 @@ export async function resolvePrimaryDataStore(opts?: ResolveStoreOptions): Promi
     return { store: new JsonFileDataStore(dataDir) };
   }
 
-  // When DATABASE_URL is configured, PostgreSQL is the ONLY store — never silently fall back to JSON
+  // When DATABASE_URL is configured, PostgreSQL is the ONLY store — retry startup with backoff, never silently fall back to JSON
   if (dbUrl) {
+    const envRetries = Number(process.env.DATABASE_STARTUP_RETRIES);
+    const maxAttempts = Math.max(
+      1,
+      opts?.maxRetries ?? (Number.isFinite(envRetries) && envRetries > 0 ? envRetries : 5)
+    );
     const pgStore = new PostgresDataStore(dbUrl);
-    try {
-      await pgStore.init();
-      return { store: pgStore };
-    } catch (err: any) {
-      const redacted = redactConnectionError(err);
-      await pgStore.close().catch(() => {});
-      return {
-        store: new UnavailableDataStore(`PostgreSQL connection/migration failed: ${redacted}`, {
-          migrationStatus: 'failed'
-        }),
-        startupError: redacted
-      };
+    let lastRedacted = 'Unknown database connection error';
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await pgStore.init();
+        return { store: pgStore };
+      } catch (err: any) {
+        lastRedacted = redactConnectionError(err);
+        if (attempt < maxAttempts) {
+          const delayMs =
+            opts?.retryBaseDelayMs !== undefined
+              ? opts.retryBaseDelayMs * attempt
+              : DEFAULT_RETRY_DELAYS_MS[Math.min(attempt - 1, DEFAULT_RETRY_DELAYS_MS.length - 1)];
+          console.warn(
+            `⏳ Waiting for PostgreSQL (attempt ${attempt}/${maxAttempts} failed: ${lastRedacted}) — retrying in ${delayMs}ms...`
+          );
+          await waitMs(delayMs);
+        }
+      }
     }
+
+    await pgStore.close().catch(() => {});
+    return {
+      store: new UnavailableDataStore(`PostgreSQL connection/migration failed: ${lastRedacted}`, {
+        migrationStatus: 'failed'
+      }),
+      startupError: lastRedacted
+    };
   }
 
   const reason = 'DATABASE_URL is not configured. Set DATABASE_URL (recommended) or STORAGE=json for local dev/tests.';

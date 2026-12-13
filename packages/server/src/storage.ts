@@ -105,6 +105,7 @@ export interface IDataStore {
   listAuditLogsForTarget?(targetId: string): Promise<Array<AuditLogInput & { createdAt: string }>>;
   deleteAllData(workerId?: string): Promise<void>;
   checkConnection?(): Promise<DatabaseHealthDiagnostics>;
+  getPoolStats?(): { totalCount: number; idleCount: number; waitingCount: number };
 }
 
 export class JsonFileDataStore implements IDataStore {

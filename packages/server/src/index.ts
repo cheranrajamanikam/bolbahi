@@ -4,15 +4,19 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-// Load .env from cwd or monorepo root reliably regardless of launch cwd
-for (const candidate of [
-  path.resolve(process.cwd(), '.env'),
-  path.resolve(process.cwd(), '../../.env'),
-  path.resolve(moduleDir, '../../../.env')
-]) {
-  if (fs.existsSync(candidate)) {
-    dotenv.config({ path: candidate });
-    break;
+// Load .env.local first, then .env (first found root for each) so process env > .env.local > .env
+const envRoots = [
+  process.cwd(),
+  path.resolve(process.cwd(), '../..'),
+  path.resolve(moduleDir, '../../..')
+];
+for (const filename of ['.env.local', '.env']) {
+  for (const rootDir of envRoots) {
+    const candidate = path.resolve(rootDir, filename);
+    if (fs.existsSync(candidate)) {
+      dotenv.config({ path: candidate });
+      break;
+    }
   }
 }
 

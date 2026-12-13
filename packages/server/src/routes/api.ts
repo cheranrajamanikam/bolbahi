@@ -127,6 +127,7 @@ export function createApiRouter(
       version: '1.2.0',
       uptime: process.uptime(),
       storage: store.isPostgres ? 'postgres-pgvector' : 'json-file',
+      ...(store.getPoolStats ? { pool: store.getPoolStats() } : {}),
       timestamp: new Date().toISOString()
     });
   });

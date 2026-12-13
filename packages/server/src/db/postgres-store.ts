@@ -84,6 +84,14 @@ export class PostgresDataStore implements IDataStore {
     await this.pool.end();
   }
 
+  public getPoolStats(): { totalCount: number; idleCount: number; waitingCount: number } {
+    return {
+      totalCount: this.pool.totalCount,
+      idleCount: this.pool.idleCount,
+      waitingCount: this.pool.waitingCount
+    };
+  }
+
   private resolveMigrationsDir(): string {
     const moduleDir = path.dirname(fileURLToPath(import.meta.url));
     const candidates = [

@@ -271,7 +271,8 @@ describe('Bolbahi Server API Suite', () => {
       const { store: downStore, startupError } = await resolvePrimaryDataStore({
         databaseUrl: process.env.DATABASE_URL,
         nodeEnv: 'development',
-        dataDir: testDataDir
+        dataDir: testDataDir,
+        maxRetries: 1
       });
       expect(downStore.isPostgres).toBe(false);
       expect(downStore.isUnavailable).toBe(true);
@@ -438,5 +439,59 @@ describe('Bolbahi Server API Suite', () => {
       global.fetch = origFetch;
       console.warn = origWarn;
     }
+  });
+
+  it('15. resolvePrimaryDataStore retries with backoff on DB boot failure and /api/health exposes pool stats', async () => {
+    const { resolvePrimaryDataStore } = await import('../src/db/store-factory.js');
+    const origWarn = console.warn;
+    const retryLogs: string[] = [];
+    console.warn = (...args: any[]) => retryLogs.push(args.map((a) => String(a)).join(' '));
+    try {
+      const { store: retriedStore } = await resolvePrimaryDataStore({
+        databaseUrl: 'postgresql://bolbahi:RetrySecret99@127.0.0.1:5999/bolbahi',
+        maxRetries: 2,
+        retryBaseDelayMs: 10
+      });
+      expect(retriedStore.isUnavailable).toBe(true);
+      expect(retryLogs.some((l) => l.includes('attempt 1/2'))).toBe(true);
+      expect(retryLogs.every((l) => !l.includes('RetrySecret99'))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+    }
+
+    const fakePoolApp = createApp(
+      {
+        ...(store as any),
+        saveSession: store.saveSession.bind(store),
+        getSession: store.getSession.bind(store),
+        listSessions: store.listSessions.bind(store),
+        deleteSession: store.deleteSession.bind(store),
+        saveRecords: store.saveRecords.bind(store),
+        saveRecord: store.saveRecord.bind(store),
+        getRecord: store.getRecord.bind(store),
+        getRecordsBySession: store.getRecordsBySession.bind(store),
+        listAllRecords: store.listAllRecords.bind(store),
+        deleteRecordsBySession: store.deleteRecordsBySession.bind(store),
+        saveMemoryItem: store.saveMemoryItem.bind(store),
+        listMemoryItems: store.listMemoryItems.bind(store),
+        deleteMemoryItem: store.deleteMemoryItem.bind(store),
+        createWorker: store.createWorker.bind(store),
+        getWorkerByPhone: store.getWorkerByPhone.bind(store),
+        getWorkerById: store.getWorkerById.bind(store),
+        saveFollowUp: store.saveFollowUp.bind(store),
+        listFollowUps: store.listFollowUps.bind(store),
+        completeFollowUp: store.completeFollowUp.bind(store),
+        snoozeFollowUp: store.snoozeFollowUp.bind(store),
+        logAudit: store.logAudit.bind(store),
+        deleteAllData: store.deleteAllData.bind(store),
+        isPostgres: true,
+        getPoolStats: () => ({ totalCount: 3, idleCount: 3, waitingCount: 0 })
+      },
+      new MockSTTProvider()
+    );
+    const h = await request(fakePoolApp).get('/api/health');
+    expect(h.status).toBe(200);
+    expect(h.body.storage).toBe('postgres-pgvector');
+    expect(h.body.pool).toEqual({ totalCount: 3, idleCount: 3, waitingCount: 0 });
   });
 });
